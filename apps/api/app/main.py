@@ -16,6 +16,7 @@ from app.routers import (
     qna, gamification, settings as settings_router, collaboration, maintenance,
     documents, ws, google_drive, study_agent,
     digest, flashcards, payments, plans, solved_bank, admin,
+    course_packs,
 )
 from app.services.realtime import start_subscriber
 
@@ -100,6 +101,7 @@ app.include_router(courses.router, prefix=settings.api_prefix)
 app.include_router(topics.router, prefix=settings.api_prefix)
 app.include_router(user.router, prefix=settings.api_prefix)
 app.include_router(materials.router, prefix=settings.api_prefix)
+app.include_router(course_packs.router, prefix=settings.api_prefix)
 app.include_router(qna.router, prefix=settings.api_prefix)
 app.include_router(gamification.router, prefix=settings.api_prefix)
 app.include_router(settings_router.router, prefix=settings.api_prefix)

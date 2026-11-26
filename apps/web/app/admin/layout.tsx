@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { href: '/admin/users' as const, label: 'Users', icon: '👥' },
   { href: '/admin/revenue' as const, label: 'Revenue', icon: '💰' },
   { href: '/admin/ai-usage' as const, label: 'AI Usage', icon: '🤖' },
+  { href: '/admin/course-packs' as const, label: 'Course Packs', icon: '📚' },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -55,7 +56,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           {NAV_ITEMS.map((item) => (
             <Link
               key={item.href}
-              href={item.href}
+              href={{ pathname: item.href }}
               className={cn(
                 'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
                 pathname === item.href

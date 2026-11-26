@@ -352,6 +352,7 @@ class Material(Base):
     summary: Mapped[str | None] = mapped_column(Text)
     questions: Mapped[dict | None] = mapped_column(JSON)
     tips: Mapped[dict | None] = mapped_column(JSON)
+    processing_metadata: Mapped[dict | None] = mapped_column(JSON)
     processing_error: Mapped[str | None] = mapped_column(Text)
     processed_at: Mapped[str | None] = mapped_column(DateTime(timezone=True))
     uploaded_at: Mapped[str] = mapped_column(DateTime(timezone=True), default=_utcnow, server_default=func.now())
@@ -397,6 +398,73 @@ class MaterialUnlock(Base):
         Index("ix_material_unlocks_material_id", "material_id"),
         Index("ix_material_unlocks_user_id", "user_id"),
         Index("ix_material_unlocks_referrer_id", "referrer_id"),
+    )
+
+
+class CourseMaterialPack(Base):
+    __tablename__ = "course_material_packs"
+
+    id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), primary_key=True,
+        default=lambda: str(__import__("uuid").uuid4()),
+    )
+    course_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("courses.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_by_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"),
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    is_published: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true",
+    )
+    created_at: Mapped[str] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, server_default=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_course_material_packs_course_published", "course_id", "is_published"),
+        Index("ix_course_material_packs_created_at", "created_at"),
+    )
+
+
+class CourseMaterialPackItem(Base):
+    __tablename__ = "course_material_pack_items"
+
+    pack_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("course_material_packs.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    material_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("materials.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("pack_id", "position", name="uq_course_material_pack_item_position"),
+        Index("ix_course_material_pack_items_material_id", "material_id"),
+    )
+
+
+class CourseMaterialPackClaim(Base):
+    __tablename__ = "course_material_pack_claims"
+
+    user_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True,
+    )
+    pack_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        ForeignKey("course_material_packs.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    claimed_at: Mapped[str] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, server_default=func.now(),
     )
 
 

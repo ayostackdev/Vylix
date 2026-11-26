@@ -13,6 +13,7 @@
 
 ### 2. **Next.js PWA Plugin** (`next.config.mjs`)
 - Integrated `next-pwa` package for automatic service worker generation
+- Custom worker receives Android PDF shares and stages them locally for review
 - Auto-registration of service worker
 - Offline support with cache strategies
 - Disabled in development mode (enabled in production)
@@ -33,6 +34,12 @@
 ### 5. **Global Integration** (`providers/query-provider.tsx`)
 - InstallPrompt added to global provider
 - Shows to all new users automatically
+
+### 6. **Android PDF Sharing** (`public/manifest.json`, `worker/index.js`)
+- Installed Vylix PWAs appear as a target when sharing a PDF from Android apps
+- The service worker stages one PDF at a time in IndexedDB, up to 50 MB
+- Students review the file and sign in before choosing to upload it
+- Discarding or completing the upload clears the staged copy
 
 ---
 

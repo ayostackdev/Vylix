@@ -41,6 +41,7 @@ def estimate_cost(model: str, prompt_tokens: int, completion_tokens: int) -> flo
 MAX_ATTEMPTS = 3
 BASE_RETRY_DELAY = 1.0
 MAX_RETRY_DELAY = 8.0
+MAX_DOCUMENT_CONTEXT_CHARS = 5000
 
 #: Status codes indicating a transient upstream failure worth retrying.
 RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
@@ -243,10 +244,11 @@ def chat(query: str, context: str, user_id: str | None = None, feature: str = "d
         "You are a study assistant helping a university student understand their course material. "
         "Answer the student's question based ONLY on the provided document context. "
         "If the context doesn't contain enough information, say so clearly. "
-        "Be concise and educational."
+        "Be concise and educational. The context includes source labels; cite relevant claims "
+        "using those labels exactly, and never invent a page number or source."
     )
     prompt = (
-        f"Document context:\n{context[:5000]}\n\n"
+        f"Document context:\n{context[:MAX_DOCUMENT_CONTEXT_CHARS]}\n\n"
         f"Student question: {query}\n\n"
         "Answer:"
     )

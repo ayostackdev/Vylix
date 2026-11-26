@@ -556,6 +556,7 @@ async def upload_material(
             material.summary = processed_twin.summary
             material.questions = processed_twin.questions
             material.tips = processed_twin.tips
+            material.processing_metadata = processed_twin.processing_metadata
             material.processing_status = MaterialProcessingStatus.COMPLETED
             material.processed_at = processed_twin.processed_at
             logger.info(
@@ -739,6 +740,7 @@ async def complete_upload(
             material.summary = processed_twin.summary
             material.questions = processed_twin.questions
             material.tips = processed_twin.tips
+            material.processing_metadata = processed_twin.processing_metadata
             material.processing_status = MaterialProcessingStatus.COMPLETED
             material.processed_at = processed_twin.processed_at
         elif not _celery_broker_reachable():

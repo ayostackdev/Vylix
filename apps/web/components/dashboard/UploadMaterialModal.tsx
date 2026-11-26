@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getSupabaseBrowserClient } from '@/lib/supabase-client';
 import { queryClient } from '@/lib/query-client';
 import { useAuth } from '@/context/auth-context';
@@ -18,6 +18,7 @@ interface UploadMaterialModalProps {
   onClose: () => void;
   onSuccess: () => void;
   defaultIsPastQuestion?: boolean;
+  initialFiles?: File[];
 }
 
 const ACCEPTED_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/jpg'];
@@ -31,7 +32,29 @@ function titleFromFilename(name: string): string {
     .trim();
 }
 
-export function UploadMaterialModal({ isOpen, onClose, onSuccess, defaultIsPastQuestion = false }: UploadMaterialModalProps) {
+function inspectFiles(incoming: FileList | File[]): { files: File[]; error: string | null } {
+  const files = Array.from(incoming);
+  for (const file of files) {
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      return {
+        files: [],
+        error: `"${file.name}" is not an accepted format. Only PDF, JPEG, and PNG.`,
+      };
+    }
+    if (file.size > MAX_SIZE) {
+      return { files: [], error: `"${file.name}" exceeds the 50 MB limit.` };
+    }
+  }
+  return { files, error: null };
+}
+
+export function UploadMaterialModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  defaultIsPastQuestion = false,
+  initialFiles,
+}: UploadMaterialModalProps) {
   const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -44,6 +67,13 @@ export function UploadMaterialModal({ isOpen, onClose, onSuccess, defaultIsPastQ
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !initialFiles?.length) return;
+    const validation = inspectFiles(initialFiles);
+    setFiles(validation.files);
+    setError(validation.error);
+  }, [initialFiles, isOpen]);
 
   const reset = () => {
     setFiles([]);
@@ -64,19 +94,9 @@ export function UploadMaterialModal({ isOpen, onClose, onSuccess, defaultIsPastQ
   };
 
   const validateFiles = (incoming: FileList | File[]): File[] => {
-    const valid: File[] = [];
-    for (const f of incoming) {
-      if (!ACCEPTED_TYPES.includes(f.type)) {
-        setError(`"${f.name}" is not an accepted format. Only PDF, JPEG, and PNG.`);
-        return [];
-      }
-      if (f.size > MAX_SIZE) {
-        setError(`"${f.name}" exceeds the 50 MB limit.`);
-        return [];
-      }
-      valid.push(f);
-    }
-    return valid;
+    const result = inspectFiles(incoming);
+    if (result.error) setError(result.error);
+    return result.files;
   };
 
   const handleFilesChosen = (incoming: FileList | File[]) => {

@@ -1,11 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { getSupabaseBrowserClient } from '@/lib/supabase-client';
+import { fetchApi } from '@/lib/api-request';
 import { openMaterialPdf, removeCachedPdf } from '@/lib/pdf-cache';
+import type { CoursePackSummary } from '@/lib/course-packs';
 import { useBackupEmailPrompt } from '@/hooks/useBackupEmailPrompt';
 import { BackupEmailModal } from '@/components/auth/BackupEmailModal';
 import { ProfileBackupBanner } from '@/components/profile/ProfileBackupBanner';
@@ -35,6 +38,19 @@ async function fetchVaultMaterials(): Promise<VaultMaterial[]> {
   return json.items ?? [];
 }
 
+async function fetchVaultCoursePacks(): Promise<CoursePackSummary[]> {
+  const supabase = getSupabaseBrowserClient();
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) return [];
+
+  const response = await fetchApi('/api/v1/course-packs/my', {
+    headers: { Authorization: `Bearer ${session.access_token}` },
+  });
+  if (!response.ok) throw new Error('Failed to fetch claimed course packs');
+  const json = await response.json();
+  return json.items ?? [];
+}
+
 export function PrivateVaultView() {
   const queryClient = useQueryClient();
   const [chatDocument, setChatDocument] = useState<{ id: string; title: string } | null>(null);
@@ -51,6 +67,10 @@ export function PrivateVaultView() {
   const { data: items = [], isLoading } = useQuery({
     queryKey: ['vault-materials'],
     queryFn: fetchVaultMaterials,
+  });
+  const { data: packs = [], isLoading: packsLoading } = useQuery({
+    queryKey: ['vault-course-packs'],
+    queryFn: fetchVaultCoursePacks,
   });
 
   useEffect(() => {
@@ -188,6 +208,39 @@ export function PrivateVaultView() {
               onClose={() => setChatDocument(null)}
             />
           )}
+        </div>
+
+        <div className="rounded-[1.75rem] border border-sky-100 bg-white p-5 shadow-sm">
+          <h3 className="cp-card-title text-gray-900">Claimed Course Packs</h3>
+          <div className="mt-5 grid gap-3">
+            {packsLoading ? (
+              <p className="text-sm text-slate-400">Loading packs...</p>
+            ) : packs.length === 0 ? (
+              <p className="text-sm text-slate-400">
+                Course packs you claim will be saved here.
+              </p>
+            ) : (
+              packs.map((pack) => (
+                <div
+                  key={pack.id}
+                  className="flex flex-col gap-2 rounded-[1.25rem] border border-sky-100 bg-blue-50 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <p className="cp-card-title text-gray-900">{pack.title}</p>
+                    <p className="text-xs text-slate-500">
+                      {pack.course_code} · {pack.item_count} PDFs
+                    </p>
+                  </div>
+                  <Link
+                    href={{ pathname: '/course-packs/[packId]', query: { packId: pack.id } }}
+                    className="inline-flex items-center justify-center rounded-full border border-blue-200 bg-white px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-700 hover:bg-blue-50"
+                  >
+                    Open pack
+                  </Link>
+                </div>
+              ))
+            )}
+          </div>
         </div>
 
         {viewerUrl && (

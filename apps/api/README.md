@@ -20,5 +20,8 @@ Tests
 Notes
 
 - Celery is used for background tasks (requires Redis broker).
+- Document parsing and ingestion responses include extraction-quality metadata
+  (page coverage and empty-page numbers); document chat responses include
+  deduplicated page citations when page provenance is available.
 - See `docs/services/fastapi-microservice.md` for architecture details and production recommendations.
 - Deploy the API to Render via `render.yaml` (web + Celery worker + Celery beat).

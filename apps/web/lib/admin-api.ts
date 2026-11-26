@@ -4,13 +4,19 @@
 
 import { getSupabaseBrowserClient } from '@/lib/supabase-client';
 
-async function adminFetch<T>(path: string): Promise<T> {
+async function adminFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const supabase = getSupabaseBrowserClient();
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('Not authenticated');
 
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${session.access_token}`);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
   const res = await fetch(`/api/v1${path}`, {
-    headers: { Authorization: `Bearer ${session.access_token}` },
+    ...init,
+    headers,
   });
 
   if (!res.ok) {
@@ -95,6 +101,13 @@ export interface AdminAiUsage {
   by_model: AiUsageByModel[];
 }
 
+export interface AdminCoursePackCreate {
+  course_id: string;
+  title: string;
+  description: string;
+  material_ids: string[];
+}
+
 // ── Fetchers ─────────────────────────────────────────────────────────
 
 export const fetchAdminStats = () => adminFetch<AdminStats>('/admin/stats');
@@ -103,3 +116,18 @@ export const fetchAdminUsers = (page = 1, search = '', plan = '') =>
 export const fetchAdminRevenue = () => adminFetch<AdminRevenue>('/admin/revenue');
 export const fetchAdminAiUsage = (days = 30) =>
   adminFetch<AdminAiUsage>(`/admin/ai-usage?days=${days}`);
+export const fetchAdminPackCourses = (search: string) =>
+  adminFetch<import('@/lib/course-packs').CoursePackCourse[]>(
+    `/course-packs/admin/courses?search=${encodeURIComponent(search)}`,
+  );
+export const fetchAdminPackMaterials = (courseId: string) =>
+  adminFetch<import('@/lib/course-packs').CoursePackMaterial[]>(
+    `/course-packs/admin/materials?course_id=${encodeURIComponent(courseId)}`,
+  );
+export const fetchAdminCoursePacks = () =>
+  adminFetch<import('@/lib/course-packs').CoursePackSummary[]>('/course-packs/admin');
+export const createAdminCoursePack = (payload: AdminCoursePackCreate) =>
+  adminFetch<import('@/lib/course-packs').CoursePackDetail>('/course-packs', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });

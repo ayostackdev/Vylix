@@ -23,12 +23,13 @@ def compress_pdf(input_path: str | Path, output_path: str | Path | None = None) 
 
 
 def extract_pdf_text(input_path: str | Path) -> str:
+    return "\n".join(extract_pdf_pages(input_path)).strip()
+
+
+def extract_pdf_pages(input_path: str | Path) -> list[str]:
     source_path = Path(input_path)
     document = fitz.open(source_path)
     try:
-        pages: list[str] = []
-        for page in document:
-            pages.append(page.get_text("text"))
-        return "\n".join(pages).strip()
+        return [page.get_text("text") for page in document]
     finally:
         document.close()

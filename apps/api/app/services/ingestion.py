@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from app.core.config import get_settings
 from app.services.docling_parser import ParsedDocument, parse_with_docling
 from app.services.pdf import compress_pdf
-from app.services.rag import build_hierarchical_chunks
+from app.services.rag import build_page_aware_hierarchical_chunks
 from app.services.study_assistant import StudyInsights, generate_study_insights
 from app.services.vector_store import VectorStore
 
@@ -25,6 +26,7 @@ class IngestionResult:
     summary: str
     questions: list[str]
     tips: list[str]
+    processing_metadata: dict[str, Any]
 
 
 def ingest_document(
@@ -39,7 +41,9 @@ def ingest_document(
         document_id=document_id or path.stem,
         source_name=path.name,
     )
-    parents, children_by_parent = build_hierarchical_chunks(parsed_document.markdown)
+    parents, children_by_parent, parent_page_numbers = build_page_aware_hierarchical_chunks(
+        [(page.page_number, page.content) for page in parsed_document.pages]
+    )
     child_count = sum(len(children) for children in children_by_parent)
     insights: StudyInsights = generate_study_insights(
         parsed_document.markdown,
@@ -50,7 +54,7 @@ def ingest_document(
         source_name=parsed_document.source_name,
         parents=parents,
         children_by_parent=children_by_parent,
-        metadata=parsed_document.metadata,
+        parent_page_numbers=parent_page_numbers,
     )
     return IngestionResult(
         document_id=parsed_document.document_id,
@@ -62,6 +66,7 @@ def ingest_document(
         summary=insights.summary,
         questions=insights.questions,
         tips=insights.tips,
+        processing_metadata=parsed_document.metadata,
     )
 
 

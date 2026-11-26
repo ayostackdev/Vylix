@@ -52,6 +52,34 @@ def build_hierarchical_chunks(
     return parents, children
 
 
+def build_page_aware_hierarchical_chunks(
+    pages: list[tuple[int, str]],
+    parent_size: int = 4500,
+    parent_overlap: int = 300,
+    child_size: int = 900,
+    child_overlap: int = 120,
+) -> tuple[list[str], list[list[str]], list[int]]:
+    parents: list[str] = []
+    children_by_parent: list[list[str]] = []
+    parent_page_numbers: list[int] = []
+
+    for page_number, content in pages:
+        if not content.strip():
+            continue
+        page_parents, page_children = build_hierarchical_chunks(
+            content,
+            parent_size=parent_size,
+            parent_overlap=parent_overlap,
+            child_size=child_size,
+            child_overlap=child_overlap,
+        )
+        parents.extend(page_parents)
+        children_by_parent.extend(page_children)
+        parent_page_numbers.extend([page_number] * len(page_parents))
+
+    return parents, children_by_parent, parent_page_numbers
+
+
 def embed_chunks(chunks: list[str]) -> list[dict[str, Any]]:
     return [
         {

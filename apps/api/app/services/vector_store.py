@@ -33,6 +33,8 @@ class SearchResult:
     chunk_index: int
     text: str
     score: float
+    page_number: int | None = None
+    snippet: str = ""
 
 
 def _vector_literal(vector: list[float]) -> str:
@@ -130,6 +132,7 @@ class PgVectorBackend:
         parents: list[str],
         children_by_parent: list[list[str]],
         metadata: dict[str, Any] | None = None,
+        parent_page_numbers: list[int | None] | None = None,
     ) -> int:
         """Store parent windows (raw, unembedded) plus embedded child windows.
 
@@ -140,6 +143,10 @@ class PgVectorBackend:
         del metadata
         if len(parents) != len(children_by_parent):
             raise ValueError("parents and children_by_parent must align")
+        if parent_page_numbers is None:
+            parent_page_numbers = [None] * len(parents)
+        if len(parent_page_numbers) != len(parents):
+            raise ValueError("parent_page_numbers must align with parents")
         child_texts = [child for group in children_by_parent for child in group]
 
         vectors = self.embedding_function.embed_documents(child_texts)
@@ -159,11 +166,18 @@ class PgVectorBackend:
             for parent_index, parent_text in enumerate(parents):
                 cursor.execute(
                     """
-                    INSERT INTO material_parents (document_id, source_name, parent_index, content)
-                    VALUES (%s, %s, %s, %s)
+                    INSERT INTO material_parents
+                        (document_id, source_name, parent_index, content, page_number)
+                    VALUES (%s, %s, %s, %s, %s)
                     RETURNING id
                     """,
-                    (document_id, source_name, parent_index, parent_text),
+                    (
+                        document_id,
+                        source_name,
+                        parent_index,
+                        parent_text,
+                        parent_page_numbers[parent_index],
+                    ),
                 )
                 row = cursor.fetchone()
                 parent_ids.append(row["id"] if row else None)
@@ -181,6 +195,7 @@ class PgVectorBackend:
                             _vector_literal(vectors[global_index]),
                             sparse_weights[global_index] if sparse_weights else "{}",
                             parent_ids[group_index],
+                            parent_page_numbers[group_index],
                         )
                     )
                     global_index += 1
@@ -188,8 +203,8 @@ class PgVectorBackend:
                 """
                 INSERT INTO material_chunks
                     (document_id, source_name, chunk_index, content, embedding,
-                     sparse_weights, parent_id)
-                VALUES (%s, %s, %s, %s, %s::vector, %s::jsonb, %s)
+                     sparse_weights, parent_id, page_number)
+                VALUES (%s, %s, %s, %s, %s::vector, %s::jsonb, %s, %s)
                 """,
                 rows,
             )
@@ -217,6 +232,7 @@ class PgVectorBackend:
             cursor.execute(
                 """
                 SELECT mc.id, mc.document_id, mc.source_name, mc.chunk_index,
+                       mc.page_number,
                        mc.content, mc.sparse_weights, mp.content AS parent_content,
                        1 - (mc.embedding <=> %s::vector) AS similarity
                 FROM material_chunks mc
@@ -285,6 +301,10 @@ class PgVectorBackend:
                     chunk_index=int(row["chunk_index"]),
                     text=str(context),
                     score=score,
+                    page_number=(
+                        int(row["page_number"]) if row.get("page_number") is not None else None
+                    ),
+                    snippet=str(row["content"]),
                 )
             )
         return results
@@ -450,8 +470,13 @@ class VectorStore:
         parents: list[str],
         children_by_parent: list[list[str]],
         metadata: dict[str, Any] | None = None,
+        parent_page_numbers: list[int | None] | None = None,
     ) -> int:
         """Prefer pgvector parent/child storage; flatten to plain chunks for ChromaDB."""
+        if len(parents) != len(children_by_parent):
+            raise ValueError("parents and children_by_parent must align")
+        if parent_page_numbers is not None and len(parent_page_numbers) != len(parents):
+            raise ValueError("parent_page_numbers must align with parents")
         if self._pg_backend is not None:
             try:
                 return self._pg_backend.upsert_hierarchical_document(
@@ -460,6 +485,7 @@ class VectorStore:
                     parents,
                     children_by_parent,
                     metadata or {},
+                    parent_page_numbers=parent_page_numbers,
                 )
             except Exception:
                 logger.exception(
@@ -467,7 +493,22 @@ class VectorStore:
                     document_id,
                 )
         child_texts = [child for group in children_by_parent for child in group]
-        return self._chroma_upsert(document_id, source_name, child_texts, metadata or {})
+        child_page_numbers = (
+            [
+                page_number
+                for page_number, group in zip(parent_page_numbers, children_by_parent)
+                for _ in group
+            ]
+            if parent_page_numbers is not None
+            else None
+        )
+        return self._chroma_upsert(
+            document_id,
+            source_name,
+            child_texts,
+            metadata or {},
+            chunk_page_numbers=child_page_numbers,
+        )
 
     def _chroma_upsert(
         self,
@@ -475,7 +516,10 @@ class VectorStore:
         source_name: str,
         chunks: list[str],
         metadata: dict[str, Any],
+        chunk_page_numbers: list[int | None] | None = None,
     ) -> int:
+        if chunk_page_numbers is not None and len(chunk_page_numbers) != len(chunks):
+            raise ValueError("chunk_page_numbers must align with chunks")
         chunk_ids = [f"{document_id}-{index}" for index in range(len(chunks))]
         if self._collection is not None:
             self._collection.upsert(
@@ -486,6 +530,14 @@ class VectorStore:
                         "document_id": document_id,
                         "source_name": source_name,
                         "chunk_index": index,
+                        **(
+                            {"page_number": chunk_page_numbers[index]}
+                            if (
+                                chunk_page_numbers is not None
+                                and chunk_page_numbers[index] is not None
+                            )
+                            else {}
+                        ),
                         **metadata,
                     }
                     for index in range(len(chunks))
@@ -500,6 +552,11 @@ class VectorStore:
                     "chunk_index": index,
                     "text": chunk,
                     "metadata": metadata,
+                    "page_number": (
+                        chunk_page_numbers[index]
+                        if chunk_page_numbers is not None
+                        else None
+                    ),
                 }
                 for index, chunk in enumerate(chunks)
             )
@@ -563,6 +620,12 @@ class VectorStore:
                         chunk_index=int(metadata.get("chunk_index", index)),
                         text=document,
                         score=float(1.0 - distances[index]) if distances else 0.0,
+                        page_number=(
+                            int(metadata["page_number"])
+                            if metadata.get("page_number") is not None
+                            else None
+                        ),
+                        snippet=document,
                     )
                 )
             return search_results
@@ -610,6 +673,8 @@ class VectorStore:
                     chunk_index=record["chunk_index"],
                     text=record["text"],
                     score=float(similarities[int(index)]),
+                    page_number=record.get("page_number"),
+                    snippet=record["text"],
                 )
             )
         return results

@@ -8,6 +8,19 @@
   "orientation": "portrait-primary",
   "theme_color": "#0b0e24",
   "background_color": "#0b0e24",
+  "share_target": {
+    "action": "/share-target/receive",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "files",
+          "accept": ["application/pdf", ".pdf"]
+        }
+      ]
+    }
+  },
   "screenshots": [
     {
       "src": "/splash.svg",

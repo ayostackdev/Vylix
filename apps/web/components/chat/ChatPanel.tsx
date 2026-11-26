@@ -3,11 +3,13 @@
 import { useCallback, useRef, useState } from 'react';
 import { authFetchRaw } from '@/lib/auth-fetch';
 import { documentChatCacheKey, getQaCached, putQaCached, type DocumentChatResult } from '@/lib/qa-cache';
+import { SourceCitations } from './SourceCitations';
 
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
+  citations?: DocumentChatResult['citations'];
 }
 
 interface ChatPanelProps {
@@ -37,7 +39,10 @@ export function ChatPanel({ documentId, documentTitle, onClose }: ChatPanelProps
       const cacheKey = documentChatCacheKey(documentId, text.trim());
       const cached = await getQaCached<DocumentChatResult>(cacheKey);
       if (cached) {
-        setMessages((prev) => [...prev, { role: 'assistant', content: cached.answer }]);
+        setMessages((prev) => [
+          ...prev,
+          { role: 'assistant', content: cached.answer, citations: cached.citations },
+        ]);
         setFollowUps(cached.follow_up_questions ?? []);
         return;
       }
@@ -54,8 +59,13 @@ export function ChatPanel({ documentId, documentTitle, onClose }: ChatPanelProps
         answer: data.answer,
         context_chunks: data.context_chunks,
         follow_up_questions: data.follow_up_questions,
+        citations: data.citations,
       });
-      const assistantMessage: Message = { role: 'assistant', content: data.answer };
+      const assistantMessage: Message = {
+        role: 'assistant',
+        content: data.answer,
+        citations: data.citations,
+      };
       setMessages((prev) => [...prev, assistantMessage]);
       setFollowUps(data.follow_up_questions ?? []);
     } catch {
@@ -104,6 +114,7 @@ export function ChatPanel({ documentId, documentTitle, onClose }: ChatPanelProps
                 }`}
               >
                 {msg.content}
+                {msg.role === 'assistant' && <SourceCitations citations={msg.citations} />}
               </div>
             </div>
           ))}

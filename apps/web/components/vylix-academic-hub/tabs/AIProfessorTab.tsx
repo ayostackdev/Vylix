@@ -5,7 +5,14 @@ import { offlineStore } from '@/lib/offline-store'
 import { useAuth } from '@/context/auth-context'
 import { PaywallModal } from '@/components/profile/PaywallModal'
 import { authFetchRaw } from '@/lib/auth-fetch'
-import { documentChatCacheKey, getQaCached, putQaCached, type DocumentChatResult } from '@/lib/qa-cache'
+import {
+  documentChatCacheKey,
+  getQaCached,
+  putQaCached,
+  type DocumentChatResult,
+  type DocumentCitation,
+} from '@/lib/qa-cache'
+import { SourceCitations } from '@/components/chat/SourceCitations'
 
 import type { DocumentInfo } from '../ThreePanelLayout'
 
@@ -13,6 +20,12 @@ interface Message {
   id: string
   role: 'user' | 'assistant'
   content: string
+  citations?: DocumentCitation[]
+}
+
+interface AIReply {
+  content: string
+  citations?: DocumentCitation[]
 }
 
 interface AIProfessorTabProps {
@@ -79,7 +92,7 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDoc?.id])
 
-  const callAI = useCallback(async (userMessage: string) => {
+  const callAI = useCallback(async (userMessage: string): Promise<AIReply> => {
     setIsLoading(true)
 
     const history = messages
@@ -102,7 +115,7 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
             content: cached.answer,
             documentId: selectedDoc.id,
           })
-          return cached.answer
+          return { content: cached.answer, citations: cached.citations ?? [] }
         }
 
         const res = await authFetchRaw(`/api/documents/chat`, {
@@ -120,6 +133,7 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
             answer: data.answer,
             context_chunks: data.context_chunks,
             follow_up_questions: data.follow_up_questions,
+            citations: data.citations,
           })
 
           await offlineStore.saveChatMessage(selectedDoc.courseId, {
@@ -133,19 +147,19 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
             documentId: selectedDoc.id,
           })
 
-          return data.answer
+          return { content: data.answer, citations: data.citations ?? [] }
         }
 
         if (res.status === 429) {
           const err = await res.json().catch(() => ({}))
           if (err.detail === 'DAILY_LIMIT_REACHED') {
             if (res.headers.get('X-Quota-Scope') === 'paid-pool') {
-              return 'Your pass has run out. Grab an AI Top-Up from your profile to keep going — no need to wait for midnight.'
+              return { content: 'Your pass has run out. Grab an AI Top-Up from your profile to keep going — no need to wait for midnight.' }
             }
             setShowLimitModal(true)
-            return 'You\'ve reached your daily AI query limit. Upgrade to premium for more.'
+            return { content: 'You\'ve reached your daily AI query limit. Upgrade to premium for more.' }
           }
-          return err.detail || 'You\'re sending messages too quickly. Please wait a moment before trying again.'
+          return { content: err.detail || 'You\'re sending messages too quickly. Please wait a moment before trying again.' }
         }
       }
 
@@ -158,30 +172,30 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
         const err = await res.json().catch(() => ({}))
         if (err.detail === 'DAILY_LIMIT_REACHED') {
           if (res.headers.get('X-Quota-Scope') === 'paid-pool') {
-            return 'Your pass has run out. Grab an AI Top-Up from your profile to keep going — no need to wait for midnight.'
+            return { content: 'Your pass has run out. Grab an AI Top-Up from your profile to keep going — no need to wait for midnight.' }
           }
           setShowLimitModal(true)
-          return 'You\'ve reached your daily AI query limit. Upgrade to premium for more.'
+          return { content: 'You\'ve reached your daily AI query limit. Upgrade to premium for more.' }
         }
-        return err.detail || 'You\'re sending messages too quickly. Please wait a moment before trying again.'
+        return { content: err.detail || 'You\'re sending messages too quickly. Please wait a moment before trying again.' }
       }
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        return err.detail || err.error || 'Something went wrong. Please try again.'
+        return { content: err.detail || err.error || 'Something went wrong. Please try again.' }
       }
 
       const data = await res.json()
-      return data.content
+      return { content: data.content, citations: [] }
     } catch (error) {
       console.error('[AIProfessor] Request failed:', error)
       const cached = selectedDoc
         ? await offlineStore.getChatHistory(selectedDoc.courseId)
         : []
       if (cached.length > 0) {
-        return "I couldn't reach the server, but here are your cached messages. I'll respond properly when you're back online."
+        return { content: "I couldn't reach the server, but here are your cached messages. I'll respond properly when you're back online." }
       }
-      return 'Network error. Check your connection and try again.'
+      return { content: 'Network error. Check your connection and try again.' }
     } finally {
       setIsLoading(false)
     }
@@ -194,8 +208,13 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
     const userMessage: Message = { id: crypto.randomUUID(), role: 'user', content: userMsg }
     setMessages((prev) => [...prev, userMessage])
     const response = await callAI(userMsg)
-    if (response) {
-      setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: 'assistant', content: response }])
+    if (response.content) {
+      setMessages((prev) => [...prev, {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: response.content,
+        citations: response.citations,
+      }])
     }
   }
 
@@ -203,8 +222,13 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
     if (isLoading) return
     setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: 'user', content: action }])
     const response = await callAI(action)
-    if (response) {
-      setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: 'assistant', content: response }])
+    if (response.content) {
+      setMessages((prev) => [...prev, {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: response.content,
+        citations: response.citations,
+      }])
     }
   }
 
@@ -270,6 +294,7 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
               }`}
             >
               <div className="whitespace-pre-wrap">{msg.content}</div>
+              {msg.role === 'assistant' && <SourceCitations citations={msg.citations} />}
             </div>
           </div>
         ))}

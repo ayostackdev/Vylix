@@ -63,7 +63,7 @@ export function studyAgentCacheKey(courseCode: string, prompt: string, taskTier:
 
 /** Cache key for a document-scoped chat turn (identical document + query). */
 export function documentChatCacheKey(documentId: string, query: string): string {
-  return `qa:chat:${documentId}:${hashText(query)}`;
+  return `qa:chat:v2:${documentId}:${hashText(query)}`;
 }
 
 /** Approximate serialized size of a cache payload, for the LRU budget. */
@@ -79,6 +79,15 @@ export interface DocumentChatResult {
   answer: string;
   context_chunks?: string[];
   follow_up_questions?: string[];
+  citations?: DocumentCitation[];
+}
+
+export interface DocumentCitation {
+  document_id: string;
+  source_name: string;
+  page_number: number | null;
+  chunk_index: number;
+  excerpt: string;
 }
 
 // ── LRU eviction over a byte budget ──────────────────────────────────

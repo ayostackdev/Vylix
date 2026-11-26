@@ -4,6 +4,7 @@ import logging
 from contextlib import suppress
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -22,9 +23,15 @@ from app.services.pdf import compress_pdf
 from app.services.ocr import extract_text_with_tesseract
 from app.services.ingestion import ingest_document, search_documents
 from app.services.docling_parser import parse_with_docling
-from app.services.gemini import chat as gemini_chat, general_chat, GeminiError, error_response
+from app.services.gemini import (
+    MAX_DOCUMENT_CONTEXT_CHARS,
+    GeminiError,
+    chat as gemini_chat,
+    error_response,
+    general_chat,
+)
 from app.services.rag import build_chunks
-from app.services.vector_store import VectorStore
+from app.services.vector_store import SearchResult, VectorStore
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +72,7 @@ class IngestResponse(BaseModel):
     summary: str
     questions: list[str]
     tips: list[str]
+    extraction_quality: dict[str, Any]
 
 
 class SearchHit(BaseModel):
@@ -74,11 +82,20 @@ class SearchHit(BaseModel):
     chunk_index: int
     text: str
     score: float
+    page_number: int | None = None
 
 
 class SearchResponse(BaseModel):
     query: str
     results: list[SearchHit]
+
+
+class DocumentCitation(BaseModel):
+    document_id: str
+    source_name: str
+    page_number: int | None = None
+    chunk_index: int
+    excerpt: str
 
 
 class ParseResponse(BaseModel):
@@ -88,6 +105,7 @@ class ParseResponse(BaseModel):
     markdown: str
     chunk_count: int
     chunks: list[str]
+    extraction_quality: dict[str, Any]
 
 
 @router.post("/compress", response_model=CompressResponse)
@@ -125,6 +143,7 @@ async def parse_document(file: UploadFile = File(...)) -> ParseResponse:
             markdown=parsed_document.markdown,
             chunk_count=len(chunks),
             chunks=chunks,
+            extraction_quality=parsed_document.metadata.get("quality", {}),
         )
     finally:
         with suppress(FileNotFoundError):
@@ -152,6 +171,7 @@ async def ingest_uploaded_document(
             summary=result.summary,
             questions=result.questions,
             tips=result.tips,
+            extraction_quality=result.processing_metadata.get("quality", {}),
         )
     finally:
         with suppress(FileNotFoundError):
@@ -171,6 +191,7 @@ async def search_document_chunks(query: str, top_k: int = 5) -> SearchResponse:
                 chunk_index=result.chunk_index,
                 text=result.text,
                 score=result.score,
+                page_number=result.page_number,
             )
             for result in results
         ],
@@ -206,6 +227,60 @@ class ChatResponse(BaseModel):
     answer: str
     context_chunks: list[str]
     follow_up_questions: list[str]
+    citations: list[DocumentCitation] = Field(default_factory=list)
+
+
+def _citations_from_results(results: list[SearchResult]) -> list[DocumentCitation]:
+    citations: list[DocumentCitation] = []
+    seen: set[tuple[str, int | None, int | None]] = set()
+    for result in results:
+        page_number = result.page_number
+        key = (
+            result.document_id,
+            page_number,
+            None if page_number is not None else result.chunk_index,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        citations.append(
+            DocumentCitation(
+                document_id=result.document_id,
+                source_name=result.source_name,
+                page_number=page_number,
+                chunk_index=result.chunk_index,
+                excerpt=(result.snippet or result.text)[:360],
+            )
+        )
+    return citations
+
+
+def _document_chat_context(
+    results: list[SearchResult],
+) -> tuple[str, list[SearchResult]]:
+    sections: list[str] = []
+    included_results: list[SearchResult] = []
+    context_length = 0
+
+    for result in results:
+        source_label = (
+            f"[{result.source_name}, p. {result.page_number}]"
+            if result.page_number is not None
+            else f"[{result.source_name}, chunk {result.chunk_index + 1}]"
+        )
+        section = f"{source_label}\n{result.text}"
+        section_length = len(section) + (2 if sections else 0)
+        if context_length + section_length > MAX_DOCUMENT_CONTEXT_CHARS:
+            if not sections and len(source_label) + 1 < MAX_DOCUMENT_CONTEXT_CHARS:
+                available_chars = MAX_DOCUMENT_CONTEXT_CHARS - len(source_label) - 1
+                sections.append(f"{source_label}\n{result.text[:available_chars]}")
+                included_results.append(result)
+            break
+        sections.append(section)
+        included_results.append(result)
+        context_length += section_length
+
+    return "\n\n".join(sections), included_results
 
 
 _vector_store_for_chat = VectorStore()
@@ -231,16 +306,17 @@ async def chat_with_document(
             answer="I couldn't find relevant content in this document to answer your question. Try rephrasing or asking about a different topic.",
             context_chunks=[],
             follow_up_questions=[],
+            citations=[],
         )
 
     best = results[0]
-    context_chunks = [r.text for r in results]
+    context_text, context_results = _document_chat_context(results)
+    context_chunks = [result.text for result in context_results]
 
     # Retrieval found something and Gemini will be invoked — only now spend
     # the query so a miss doesn't burn the user's quota.
     await spend_ai_query(user, db)
 
-    context_text = "\n\n".join(context_chunks)
     try:
         ai_answer = await run_in_threadpool(
             gemini_chat, payload.query, context_text, user_id=user.id
@@ -256,6 +332,7 @@ async def chat_with_document(
         answer=answer,
         context_chunks=context_chunks,
         follow_up_questions=follow_up_questions,
+        citations=_citations_from_results(context_results),
     )
 
 

@@ -49,6 +49,11 @@ def _owner(table: str, col: str) -> TableSpec:
     return TableSpec(table, "owner", pred, pred, pred, pred)
 
 
+_ADMIN = (
+    f"EXISTS (SELECT 1 FROM users admin_user "
+    f"WHERE admin_user.id = {_UID} AND admin_user.role = 'admin')"
+)
+
 # ── Reference / service tables: no per-user privacy boundary ─────────
 _REFERENCE = ["colleges", "departments", "courses", "badges", "reward_items",
               "universities", "department_catalog"]
@@ -71,13 +76,13 @@ _OWNER_COLUMNS = {
     "rsvps": "user_id",
     "lessons": "host_id",
     "topics": "author_id",
-    "materials": "uploader_id",
     "topic_questions": "author_id",
     "question_answers": "author_id",
     "ai_usage": "user_id",
     "subscriptions": "user_id",
     "flashcard_decks": "user_id",
     "material_unlocks": "user_id",
+    "course_material_pack_claims": "user_id",
 }
 
 _MEMBER = (
@@ -110,6 +115,44 @@ _DECK_OWNED = [
 ] * 4
 
 SPECIAL_SPECS: list[TableSpec] = [
+    # Shared materials are readable to students, while private rows remain
+    # owner-only. Admins can curate packs from any shared material.
+    TableSpec(
+        "materials",
+        "owner",
+        _owned(
+            f"(materials.uploader_id = {_UID} OR materials.is_shared = true OR {_ADMIN})"
+        ),
+        _owned(f"materials.uploader_id = {_UID}"),
+        _owned(f"materials.uploader_id = {_UID}"),
+        _owned(f"materials.uploader_id = {_UID}"),
+    ),
+    # Published packs are public; pack management is admin-only.
+    TableSpec(
+        "course_material_packs",
+        "owner",
+        _owned(
+            f"(course_material_packs.is_published = true "
+            f"OR course_material_packs.created_by_id = {_UID} OR {_ADMIN})"
+        ),
+        _owned(
+            f"({_ADMIN} AND course_material_packs.created_by_id = {_UID})"
+        ),
+        _owned(_ADMIN),
+        _owned(_ADMIN),
+    ),
+    TableSpec(
+        "course_material_pack_items",
+        "owner",
+        _owned(
+            "EXISTS (SELECT 1 FROM course_material_packs p "
+            "WHERE p.id = course_material_pack_items.pack_id "
+            f"AND (p.is_published = true OR p.created_by_id = {_UID} OR {_ADMIN}))"
+        ),
+        _owned(_ADMIN),
+        _owned(_ADMIN),
+        _owned(_ADMIN),
+    ),
     # flashcards are owned through their deck
     TableSpec("flashcards", "owner",
               *_DECK_OWNED),
@@ -172,10 +215,12 @@ def drop_policies_statement(table: str) -> str:
     )
 
 
-def baseline_statements() -> list[str]:
+def baseline_statements(tables: set[str] | None = None) -> list[str]:
     """Idempotent DDL bringing every table to the intended RLS state."""
     stmts: list[str] = []
     for spec in TABLE_SPECS:
+        if tables is not None and spec.table not in tables:
+            continue
         stmts.append(f"ALTER TABLE {spec.table} ENABLE ROW LEVEL SECURITY")
         stmts.append(f"ALTER TABLE {spec.table} FORCE ROW LEVEL SECURITY")
         stmts.append(drop_policies_statement(spec.table))

@@ -122,6 +122,7 @@ def _update_material(
     summary: str | None = None,
     questions: list[str] | None = None,
     tips: list[str] | None = None,
+    processing_metadata: dict | None = None,
     error: str | None = None,
 ) -> None:
     query = """
@@ -130,6 +131,7 @@ def _update_material(
             summary = %s,
             questions = %s,
             tips = %s,
+            processing_metadata = %s,
             processing_error = %s,
             processed_at = NOW()
         WHERE id = %s
@@ -142,6 +144,7 @@ def _update_material(
                 summary,
                 _json.dumps(questions) if questions else None,
                 _json.dumps(tips) if tips else None,
+                _json.dumps(processing_metadata) if processing_metadata else None,
                 error,
                 material_id,
             ),
@@ -189,6 +192,7 @@ def process_material_task(
             summary=result.summary,
             questions=result.questions,
             tips=result.tips,
+            processing_metadata=result.processing_metadata,
         )
         logger.info("Material %s processed successfully (%d chunks)", material_id, result.chunk_count)
         return material_id
