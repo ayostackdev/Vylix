@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.access_log import AccessLogMiddleware
+from app.core.logging import configure_logging
 from app.core.middleware import ActivityTrackingMiddleware
 from app.routers import (
     health, colleges, courses, topics, user, materials,
@@ -35,14 +36,7 @@ if settings.sentry_dsn:
 
 # ── Structured logging ──────────────────────────────────────────────
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(message)s",
-    handlers=[logging.StreamHandler(sys.stdout)],
-    force=True,
-)
-logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
-logging.getLogger("uvicorn.error").setLevel(logging.INFO)
+configure_logging()
 
 # ── App ─────────────────────────────────────────────────────────────
 
@@ -74,8 +68,18 @@ app.add_middleware(
     allow_origins=settings.cors_origin_list,
     allow_origin_regex=r"https://[a-zA-Z0-9-]+\.vercel\.app",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "Accept",
+        "Origin",
+        "X-Requested-With",
+        "X-Request-ID",
+        "X-File-Name",
+        "X-File-Size",
+    ],
+    expose_headers=["x-request-id"],
 )
 
 app.add_middleware(ActivityTrackingMiddleware)

@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     direct_url: str = Field(
         default="postgresql://postgres:postgres@localhost:5432/vylix"
     )
+    db_pool_size: int = Field(default=20, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
+    db_pool_timeout_seconds: int = Field(default=30, ge=1)
+    db_pool_recycle_seconds: int = Field(default=1800, ge=0)
+    db_slow_query_ms: int = Field(default=1000, ge=0)
+    db_statement_timeout_ms: int = Field(default=0, ge=0)
 
     # Redis — rate-limiting & caching (separate from Celery to prevent eviction)
     redis_url: str = Field(default="redis://localhost:6379/0")
