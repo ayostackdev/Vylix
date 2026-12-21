@@ -162,7 +162,7 @@ async def monnify_webhook(request: Request, db: AsyncSession = Depends(get_db)):
 
     if not verify_webhook_signature(raw_body, signature):
         from app.services.alerting import alert_critical
-        alert_critical(
+        await alert_critical(
             "Monnify webhook received with invalid/missing signature",
             source="monnify_webhook",
             extra={"ip": request.client.host if request.client else "unknown"},
@@ -213,7 +213,7 @@ async def monnify_webhook(request: Request, db: AsyncSession = Depends(get_db)):
         sub = await _activate_subscription(db, user_id, reference, plan_key)
     except Exception as exc:
         from app.services.alerting import alert_critical
-        alert_critical(
+        await alert_critical(
             f"Monnify webhook activation failed: {exc}",
             source="monnify_webhook",
             extra={

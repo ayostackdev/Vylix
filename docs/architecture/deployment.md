@@ -33,15 +33,14 @@ no torch/docling for the API process itself).
 
    Required:
    - `DATABASE_URL`, `DIRECT_URL` (Supabase pooler connection strings)
-   - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`
+   - `SUPABASE_URL`, `SUPABASE_JWT_SECRET`
    - `GEMINI_API_KEY`
    - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`
    - `R2_STORAGE_PUBLIC_BASE_URL`, `R2_AVATARS_PUBLIC_BASE_URL`
    - `FRONTEND_URL=https://vylix.vercel.app`
    - `CORS_ORIGINS=https://vylix.vercel.app,https://vylix-web.vercel.app`
 
-   Non-secret values baked into the blueprint (STORAGE_PROVIDER=r2, bucket
-   names) can stay as-is.
+   The R2 bucket names are configured in the blueprint and can stay as-is.
 
 4. **Deploy**. Health check: `GET https://vylix.onrender.com/health`
    (mounted without the `/api/v1` prefix). Expected `"status": "ok"`.
@@ -53,9 +52,10 @@ Docling/OCR PDF parsing runs on a Celery worker, which needs a Redis broker.
 - Render free tier does **not** bundle managed Redis.
 - R2 **uploads work without Redis** — the enqueue is broker-guarded, so a
   missing broker only leaves materials `QUEUED` (no parsing).
-- When ready for parsing, either add the Render Redis add-on, or use a free
-  Upstash/ValKey instance, then uncomment the `vylix-worker` block in
-  `render.yaml` and set `BROKER_URL`/`RESULT_BACKEND`.
+- When ready for parsing, provision a Redis/Valkey service and set
+  `REDIS_URL`, `CELERY_BROKER_URL`, and `CELERY_RESULT_BACKEND` in the Render
+  dashboard. Then enable the `vylix-worker` block in `render.yaml`; a Render
+  worker plan may incur additional cost.
 
 ## 4. Verify end-to-end
 

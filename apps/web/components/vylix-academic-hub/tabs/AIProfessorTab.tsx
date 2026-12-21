@@ -10,8 +10,8 @@ import {
   getQaCached,
   putQaCached,
   type DocumentChatResult,
-  type DocumentCitation,
 } from '@/lib/qa-cache'
+import { GroundedAnswer } from '@/components/chat/GroundedAnswer'
 import { SourceCitations } from '@/components/chat/SourceCitations'
 
 import type { DocumentInfo } from '../ThreePanelLayout'
@@ -20,20 +20,27 @@ interface Message {
   id: string
   role: 'user' | 'assistant'
   content: string
-  citations?: DocumentCitation[]
+  citations?: DocumentChatResult['citations']
+  status?: DocumentChatResult['status']
+  missingInfo?: string | null
+  lineSources?: DocumentChatResult['line_sources']
 }
 
 interface AIReply {
   content: string
-  citations?: DocumentCitation[]
+  citations?: DocumentChatResult['citations']
+  status?: DocumentChatResult['status']
+  missingInfo?: string | null
+  lineSources?: DocumentChatResult['line_sources']
 }
 
 interface AIProfessorTabProps {
   selectedDoc: DocumentInfo | null
   isReadOnly?: boolean
+  onAttachDocument?: (file: File) => Promise<void>
 }
 
-export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorTabProps) {
+export function AIProfessorTab({ selectedDoc, isReadOnly = false, onAttachDocument }: AIProfessorTabProps) {
   const { promptLogin } = useAuth()
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -45,7 +52,9 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [showLimitModal, setShowLimitModal] = useState(false)
+  const [isAttaching, setIsAttaching] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const prevDocRef = useRef<DocumentInfo | null>(selectedDoc)
   const mountedRef = useRef(false)
 
@@ -115,7 +124,13 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
             content: cached.answer,
             documentId: selectedDoc.id,
           })
-          return { content: cached.answer, citations: cached.citations ?? [] }
+          return {
+            content: cached.answer,
+            citations: cached.citations ?? [],
+            status: cached.status,
+            missingInfo: cached.missing_info,
+            lineSources: cached.line_sources,
+          }
         }
 
         const res = await authFetchRaw(`/api/documents/chat`, {
@@ -127,10 +142,14 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
         })
 
         if (res.ok) {
-          const data = await res.json()
+          const data = (await res.json()) as DocumentChatResult
 
           await putQaCached(cacheKey, {
+            status: data.status,
             answer: data.answer,
+            cited_lines: data.cited_lines,
+            missing_info: data.missing_info,
+            line_sources: data.line_sources,
             context_chunks: data.context_chunks,
             follow_up_questions: data.follow_up_questions,
             citations: data.citations,
@@ -147,7 +166,13 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
             documentId: selectedDoc.id,
           })
 
-          return { content: data.answer, citations: data.citations ?? [] }
+          return {
+            content: data.answer,
+            citations: data.citations ?? [],
+            status: data.status,
+            missingInfo: data.missing_info,
+            lineSources: data.line_sources,
+          }
         }
 
         if (res.status === 429) {
@@ -214,6 +239,9 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
         role: 'assistant',
         content: response.content,
         citations: response.citations,
+        status: response.status,
+        missingInfo: response.missingInfo,
+        lineSources: response.lineSources,
       }])
     }
   }
@@ -228,6 +256,9 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
         role: 'assistant',
         content: response.content,
         citations: response.citations,
+        status: response.status,
+        missingInfo: response.missingInfo,
+        lineSources: response.lineSources,
       }])
     }
   }
@@ -237,9 +268,38 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
     <div className="flex flex-col h-full bg-white">
       <div className="p-3 border-b border-gray-100 tool-header-bg">
         <h3 className="text-sm font-semibold text-gray-900 tracking-tight">AI Professor</h3>
-        <p className="text-xs text-gray-400">
-          {selectedDoc ? `Reading: ${selectedDoc.name}` : 'No document selected'}
-        </p>
+        {selectedDoc ? (
+          <p className="truncate text-xs text-gray-400">Reading: {selectedDoc.name}</p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => isReadOnly ? promptLogin('attach a PDF for AI study') : fileInputRef.current?.click()}
+            disabled={isAttaching}
+            className="mt-0.5 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 disabled:opacity-60"
+          >
+            <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v14m-7-7h14" />
+            </svg>
+            {isAttaching ? 'Attaching PDF...' : 'Attach a PDF to get started'}
+          </button>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          className="hidden"
+          onChange={async (event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (!file || !onAttachDocument) return
+            setIsAttaching(true)
+            try {
+              await onAttachDocument(file)
+            } finally {
+              setIsAttaching(false)
+            }
+          }}
+        />
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
@@ -293,7 +353,16 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false }: AIProfessorT
                   : 'bg-gray-100 text-gray-800 rounded-bl-md border border-gray-200/50'
               }`}
             >
-              <div className="whitespace-pre-wrap">{msg.content}</div>
+              {msg.role === 'assistant' ? (
+                <GroundedAnswer
+                  answer={msg.content}
+                  status={msg.status}
+                  missingInfo={msg.missingInfo}
+                  lineSources={msg.lineSources}
+                />
+              ) : (
+                <div className="whitespace-pre-wrap">{msg.content}</div>
+              )}
               {msg.role === 'assistant' && <SourceCitations citations={msg.citations} />}
             </div>
           </div>

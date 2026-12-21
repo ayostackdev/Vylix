@@ -33,7 +33,6 @@ export function MyCoursesView({ onOpenProfile }: MyCoursesViewProps) {
   const [loading, setLoading] = useState(true);
   const [streak, setStreak] = useState<StreakData | null>(null);
   const [points, setPoints] = useState(0);
-  const [checkingIn, setCheckingIn] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
   const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
@@ -82,24 +81,6 @@ export function MyCoursesView({ onOpenProfile }: MyCoursesViewProps) {
     fetchStreak();
   }, [fetchCourses, fetchStreak, user?.departmentCode]);
 
-  const handleCheckIn = async () => {
-    if (!isAuthenticated) { promptLogin('track your study streak'); return; }
-    setCheckingIn(true);
-    try {
-      const headers = await authHeaders();
-      const res = await fetch(`/api/user/check-in`, {
-        method: 'POST',
-        headers,
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setStreak((prev) => prev ? { ...prev, currentStreak: data.currentStreak, longestStreak: data.longestStreak } : prev);
-        setPoints((p) => p + data.pointsEarned);
-      }
-    } catch { /* ignore */ }
-    setCheckingIn(false);
-  };
-
   if (!isAuthenticated) {
     return (
       <div className="rounded-[1.75rem] border border-blue-100 bg-gradient-to-br from-blue-50 to-sky-50/35 p-6 text-center shadow-sm">
@@ -127,7 +108,7 @@ export function MyCoursesView({ onOpenProfile }: MyCoursesViewProps) {
         <div>
           <h3 className="text-lg font-black text-gray-900">My Courses</h3>
           <p className="text-sm text-gray-600">
-            {user?.currentLevel ?? ''} &middot; {user?.departmentName ?? ''}
+            {[user?.currentLevel, user?.departmentName].filter(Boolean).join(' · ')}
           </p>
         </div>
         <div className="flex items-center gap-3 shrink-0">
@@ -137,13 +118,6 @@ export function MyCoursesView({ onOpenProfile }: MyCoursesViewProps) {
               {streak?.currentStreak ?? 0}🔥
             </p>
           </div>
-          <button
-            onClick={handleCheckIn}
-            disabled={checkingIn}
-            className="rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-3 py-2 text-xs font-bold text-white shadow-md transition-all hover:shadow-lg disabled:opacity-50"
-          >
-            {checkingIn ? '...' : 'Check In'}
-          </button>
         </div>
       </div>
 

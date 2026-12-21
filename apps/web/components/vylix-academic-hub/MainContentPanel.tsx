@@ -464,7 +464,7 @@ export function MainContentPanel({ selectedCourseId, selectedDoc, onSelectDoc, i
                 <path d="M7.71 3.5L1.15 15l3.43 6h13.72l3.42-6L15.29 3.5H7.71zm4.58 2.28l4.14 7.22H4.71l4.14-7.22h3.44z" opacity="0.9" />
               </svg>
             )}
-            <span className="hidden sm:inline">{driveConnected ? 'Import from Drive' : 'Google Drive'}</span>
+            <span className="hidden md:inline">{driveConnected ? 'Import from Drive' : 'Google Drive'}</span>
             <span className="sm:hidden">{driveConnected ? '↓' : 'Drive'}</span>
           </button>
           <button
@@ -480,8 +480,7 @@ export function MainContentPanel({ selectedCourseId, selectedDoc, onSelectDoc, i
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
             </svg>
-            <span className="hidden sm:inline">Invite</span>
-            <span className="sm:hidden">Invite</span>
+            <span className="hidden md:inline">Invite</span>
           </button>
         </div>
       </header>

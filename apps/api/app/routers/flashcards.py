@@ -354,8 +354,7 @@ async def generate_flashcards(
     )
 
     try:
-        response = await run_in_threadpool(
-            gemini_chat,
+        response = await gemini_chat(
             prompt,
             "You are an expert academic flashcard generator. Create precise, study-effective flashcards.",
             user_id=user.id,

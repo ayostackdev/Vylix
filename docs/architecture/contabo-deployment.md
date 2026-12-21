@@ -172,7 +172,6 @@ COMPOSE_FILES="docker-compose.prod.yml docker-compose.contabo.yml" bash deploy.s
 ```bash
 CORS_ORIGINS="https://vylix.app"             # must not be empty
 FRONTEND_URL="https://vylix.app"
-STORAGE_PROVIDER=r2
 GOOGLE_REDIRECT_URI="https://api.vylix.app/api/google-drive/callback"
 MONNIFY_BASE_URL="https://api.monnify.com"    # sandbox while testing
 MONNIFY_API_KEY="..."                         # dashboard.monnify.com
@@ -181,7 +180,7 @@ MONNIFY_CONTRACT_CODE="..."
 ```
 
 Secrets that must come from your own accounts: `DATABASE_URL`, `DIRECT_URL`,
-`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`,
+`SUPABASE_URL`, `SUPABASE_JWT_SECRET`,
 `GEMINI_API_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
 `R2_STORAGE_PUBLIC_BASE_URL`, `R2_AVATARS_PUBLIC_BASE_URL`.
 

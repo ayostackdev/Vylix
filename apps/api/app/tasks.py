@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import json as _json
 import logging
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
@@ -152,6 +154,37 @@ def _update_material(
         conn.commit()
 
 
+def _material_embedding_metadata(material_id: str) -> dict[str, Any]:
+    query = """
+        SELECT m.file_name, m.is_past_question, m.uploader_id, m.is_shared,
+               t.course_id, c.code AS course_code
+        FROM materials m
+        LEFT JOIN topics t ON t.id = m.topic_id
+        LEFT JOIN courses c ON c.id = t.course_id
+        WHERE m.id = %s
+    """
+    with get_connection() as conn, conn.cursor() as cursor:
+        cursor.execute(query, (material_id,))
+        row = cursor.fetchone()
+    if not row:
+        return {
+            "course_code": "",
+            "doc_type": "course_material",
+            "doc_title": "",
+            "user_id": None,
+            "course_id": None,
+            "is_shared": False,
+        }
+    return {
+        "course_code": str(row["course_code"] or ""),
+        "doc_type": "past_question" if row["is_past_question"] else "course_material",
+        "doc_title": str(row["file_name"] or ""),
+        "user_id": str(row["uploader_id"]) if row["uploader_id"] else None,
+        "course_id": str(row["course_id"]) if row["course_id"] else None,
+        "is_shared": bool(row["is_shared"]),
+    }
+
+
 @celery_app.task(
     name="materials.process_material",
     bind=True,
@@ -180,11 +213,19 @@ def process_material_task(
             resp.raise_for_status()
             local_path.write_bytes(resp.content)
 
-        result = ingest_document(
+        embedding_metadata = _material_embedding_metadata(material_id)
+        result = asyncio.run(ingest_document(
             local_path,
             department_code=department_code,
             document_id=material_id,
-        )
+            source_name=file_name,
+            course_code=embedding_metadata["course_code"],
+            doc_type=embedding_metadata["doc_type"],
+            doc_title=embedding_metadata["doc_title"] or file_name,
+            user_id=embedding_metadata["user_id"],
+            course_id=embedding_metadata["course_id"],
+            is_shared=embedding_metadata["is_shared"],
+        ))
 
         _update_material(
             material_id,

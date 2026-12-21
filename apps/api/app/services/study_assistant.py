@@ -33,11 +33,11 @@ def infer_department_code(text: str, explicit_code: str | None = None) -> str:
     return "COLPHY"
 
 
-def generate_study_insights(text: str, *, department_code: str | None = None) -> StudyInsights:
+async def generate_study_insights(text: str, *, department_code: str | None = None) -> StudyInsights:
     cleaned_text = re.sub(r"\s+", " ", text).strip()
     inferred_department = infer_department_code(cleaned_text, department_code)
 
-    ai_result = generate_insights(cleaned_text, inferred_department)
+    ai_result = await generate_insights(cleaned_text, inferred_department)
     if ai_result:
         return StudyInsights(
             department_code=inferred_department,

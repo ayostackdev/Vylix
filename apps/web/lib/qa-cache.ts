@@ -63,7 +63,7 @@ export function studyAgentCacheKey(courseCode: string, prompt: string, taskTier:
 
 /** Cache key for a document-scoped chat turn (identical document + query). */
 export function documentChatCacheKey(documentId: string, query: string): string {
-  return `qa:chat:v2:${documentId}:${hashText(query)}`;
+  return `qa:chat:v3:${documentId}:${hashText(query)}`;
 }
 
 /** Approximate serialized size of a cache payload, for the LRU budget. */
@@ -76,10 +76,21 @@ export function estimatedJsonBytes(value: unknown): number {
 }
 
 export interface DocumentChatResult {
+  status?: 'answered' | 'insufficient_evidence';
   answer: string;
+  cited_lines?: string[];
+  missing_info?: string | null;
+  line_sources?: Record<string, EvidenceLineSource>;
   context_chunks?: string[];
   follow_up_questions?: string[];
   citations?: DocumentCitation[];
+}
+
+export interface EvidenceLineSource {
+  doc_id: string;
+  page_start: number | null;
+  section_path: string;
+  text: string;
 }
 
 export interface DocumentCitation {

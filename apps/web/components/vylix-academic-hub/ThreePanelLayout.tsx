@@ -10,6 +10,8 @@ import { CollaborationView } from '@/components/chat/CollaborationView'
 import { PastQuestionsView } from '@/components/dashboard/PastQuestionsView'
 import { VylixDashboard } from '@/components/dashboard/VylixDashboard'
 import { useAuth } from '@/context/auth-context'
+import { getAuthHeaders } from '@/lib/auth-fetch'
+import { postFormDataApi } from '@/lib/api-request'
 
 export interface DocumentInfo {
   id: string
@@ -41,6 +43,30 @@ export function ThreePanelLayout() {
   const goBack = () => {
     setMobileView(previousView)
     setPreviousView('home')
+  }
+
+  const handleAttachDocument = async (file: File) => {
+    if (!file.type.includes('pdf') && !file.name.toLowerCase().endsWith('.pdf')) {
+      throw new Error('Please choose a PDF file.')
+    }
+
+    const formData = new FormData()
+    formData.append('file', file)
+    formData.append('title', file.name)
+    const result = await postFormDataApi('/api/materials/upload', formData, {
+      headers: await getAuthHeaders(),
+    })
+    if (result.status < 200 || result.status >= 300) {
+      throw new Error('PDF upload failed. Please try again.')
+    }
+
+    const material = JSON.parse(result.body) as { id: string; file_name: string }
+    setSelectedDoc({
+      id: material.id,
+      name: material.file_name || file.name,
+      courseId: selectedCourseId || '',
+      courseCode: '',
+    })
   }
 
   const initials = (user?.fullName || 'U').split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)
@@ -309,7 +335,7 @@ export function ThreePanelLayout() {
 
       {/* Interactive sidebar - hidden on home view */}
       {!isHome && (
-        <InteractiveSidebar selectedDoc={selectedDoc} isOpen={showTools} onOpenChange={(open) => { setShowTools(open); if (!open && mobileView === 'tools') setMobileView('content') }} isReadOnly={!isAuthenticated} />
+        <InteractiveSidebar selectedDoc={selectedDoc} isOpen={showTools} onOpenChange={(open) => { setShowTools(open); if (!open && mobileView === 'tools') setMobileView('content') }} isReadOnly={!isAuthenticated} onAttachDocument={handleAttachDocument} />
       )}
 
       {/* Profile Modal */}

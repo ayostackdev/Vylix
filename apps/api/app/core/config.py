@@ -43,14 +43,8 @@ class Settings(BaseSettings):
     upload_dir: Path = Field(default=Path("./storage/uploads"))
     temp_dir: Path = Field(default=Path("./tmp"))
 
-    # Storage Provider: "supabase", "r2" or "appwrite"
-    storage_provider: str = Field(default="supabase")
-
-    # Supabase
+    # Supabase Auth
     supabase_url: str = Field(default="")
-    supabase_service_role_key: str = Field(default="")
-    supabase_storage_bucket: str = Field(default="materials")
-    supabase_avatars_bucket: str = Field(default="avatars")
     supabase_jwt_secret: str = Field(default="")
 
     # Cloudflare R2 (S3-compatible; zero egress). Buckets:
@@ -69,12 +63,6 @@ class Settings(BaseSettings):
     r2_avatars_public_base_url: str = Field(default="")
     r2_public_base_url: str = Field(default="")
 
-    # Appwrite
-    appwrite_endpoint: str = Field(default="")
-    appwrite_project_id: str = Field(default="")
-    appwrite_api_key: str = Field(default="")
-    appwrite_storage_bucket_id: str = Field(default="")
-
     # Study points (referrals / PQ uploads / redemption)
     points_weekly_earn_cap: int = Field(default=300, ge=1)
     points_expiry_days: int = Field(default=90, ge=1)
@@ -84,6 +72,18 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = Field(default=None)
     # Gate the expensive Pro model; false forces every agent call onto Flash-Lite.
     pro_tier_enabled: bool = Field(default=True)
+
+    # LiteLLM model router (V2 cost optimisation).
+    # Routes background tasks (quiz gen, topic extraction) to cheaper Qwen
+    # models while keeping grounded EBG chat on Gemini.
+    llm_router_enabled: bool = Field(default=False)
+    llm_api_key: str = Field(default="")
+    llm_grounded_model: str = Field(default="gemini/gemini-flash-lite-latest")
+    llm_background_model: str = Field(default="qwen/qwen3-8b")
+    llm_general_model: str = Field(default="gemini/gemini-flash-lite-latest")
+
+    # Ingestion service (separate deployment for memory-heavy BGE-M3 workload)
+    ingestion_service_url: str = Field(default="http://localhost:4001")
 
     # Sentry error tracking
     sentry_dsn: str | None = Field(default=None)
@@ -122,6 +122,16 @@ class Settings(BaseSettings):
     # score over the hybrid dense+sparse score.
     embedding_colbert_weight: float = Field(default=0.6)
     embedding_rerank_candidates: int = Field(default=20)
+
+    # Optional Qdrant sidecar. pgvector remains the fallback/read path unless
+    # Qdrant reads are explicitly enabled after validating shadow results.
+    qdrant_enabled: bool = Field(default=False)
+    qdrant_reads_enabled: bool = Field(default=False)
+    qdrant_shadow_queries_enabled: bool = Field(default=False)
+    qdrant_url: str = Field(default="")
+    qdrant_api_key: str = Field(default="")
+    qdrant_collection: str = Field(default="vylix_materials")
+    qdrant_upsert_batch_size: int = Field(default=64, ge=1, le=256)
 
     # Exact-match response cache for the academic agent (whole-class dedup).
     prompt_cache_ttl_seconds: int = Field(default=604800)
@@ -171,7 +181,7 @@ class Settings(BaseSettings):
     monnify_base_url: str = Field(default="https://sandbox.monnify.com")
 
     # Worker
-    materials_worker_concurrency: int = Field(default=5)
+    materials_worker_concurrency: int = Field(default=1, ge=1)
 
     # Admin — comma-separated emails that get admin role on first login
     admin_emails: str = Field(default="")
@@ -188,17 +198,13 @@ class Settings(BaseSettings):
 
     @property
     def storage_bucket(self) -> str:
-        """Active main materials bucket for the configured provider."""
-        if self.storage_provider == "r2":
-            return self.r2_storage_bucket
-        return self.supabase_storage_bucket
+        """Main materials bucket in Cloudflare R2."""
+        return self.r2_storage_bucket
 
     @property
     def avatars_bucket(self) -> str:
-        """Active avatar bucket for the configured provider."""
-        if self.storage_provider == "r2":
-            return self.r2_avatars_bucket
-        return self.supabase_avatars_bucket
+        """Avatar bucket in Cloudflare R2."""
+        return self.r2_avatars_bucket
 
 
 @lru_cache

@@ -44,7 +44,7 @@ describe('qa-cache key derivation', () => {
     expect(a).toBe(b);
     expect(a).not.toBe(otherDoc);
     expect(a).not.toBe(otherQuery);
-    expect(a).toContain(`qa:chat:v2:${doc}:`);
+    expect(a).toContain(`qa:chat:v3:${doc}:`);
   });
 });
 

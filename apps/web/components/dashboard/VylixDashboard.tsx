@@ -19,7 +19,7 @@ import { LevelUpdateBanner } from '@/components/dashboard/LevelUpdateBanner';
 import { ProfileModal } from '@/components/auth/ProfileModal';
 import { StreakBanner, PointsCounter, BadgeShowcase, RewardsPanel } from '@/components/gamification';
 
-export function VylixDashboard() {
+export function VylixDashboard({ onAskAI }: { onAskAI?: () => void }) {
   const [activeLayer, setActiveLayer] = useState<'vault' | 'pulse' | 'questions' | 'chat' | 'qna'>('pulse');
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -27,11 +27,6 @@ export function VylixDashboard() {
   const { user, isAuthenticated, promptLogin } = useAuth();
   const isAlumni = user?.status === 'ALUMNI';
   const userInitials = user?.fullName?.charAt(0) ?? 'CS';
-  const spotlightStats = [
-    { label: 'Vault readiness', value: isAlumni ? 'Archive' : isAuthenticated ? 'Unlocked' : 'Preview' },
-    { label: 'Pulse mode', value: isOnline ? 'Live' : 'Offline' },
-    { label: 'Identity', value: isAlumni ? 'Alumni' : isAuthenticated ? 'Synced' : 'Guest' },
-  ];
 
   useEffect(() => {
     if (sessionStorage.getItem('vylix_reopen_profile') === '1') {
@@ -63,105 +58,74 @@ export function VylixDashboard() {
 
       <div className="relative mx-auto flex w-full max-w-7xl flex-1 min-h-0 flex-col gap-3 overflow-visible md:gap-6">
         <header className="sticky top-0 z-50 w-full border-b border-blue-100 bg-white/80 p-3 backdrop-blur sm:p-4">
-          <div className="cp-fade-up flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0 space-y-3 sm:space-y-4">
-              <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-blue-600 via-sky-600 to-cyan-400 p-[1px] shadow-sm">
-                <span className="inline-flex items-center gap-2 rounded-full bg-white px-2 py-0.5 font-bold text-[10px] uppercase tracking-wider text-gray-900 sm:px-3 sm:py-1 sm:text-[11px]">
-                  Academic Hub
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Core Edition
-                </span>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 flex items-center justify-center shadow-md shadow-blue-600/20 shrink-0">
+                <span className="text-white text-[11px] font-black">V</span>
               </div>
-
-              <div className="space-y-1 sm:space-y-2">
-                <h1 className="text-[clamp(1.8rem,6vw,4.2rem)] leading-[1.1] tracking-[-0.04em] font-black bg-gradient-to-r from-blue-600 via-sky-600 to-cyan-400 bg-clip-text text-transparent pb-2 sm:mb-4">
-                  Vylix Academic Hub
-                </h1>
-                <p className="cp-body max-w-2xl text-sm sm:text-base">
-                  A polished academic workspace that keeps your vault, pulse feed, and student identity in one calm, fast place.
-                </p>
-              </div>
+              <span className="text-sm font-bold tracking-tight text-gray-900 sm:text-base">
+                <span className="text-gradient">Vylix Academic Hub</span>
+              </span>
             </div>
 
-            <div className="flex flex-col gap-2 sm:gap-3 lg:items-end">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-800 sm:gap-2 sm:text-sm lg:justify-end">
-                <span className="rounded-full bg-gradient-to-r from-blue-600 via-sky-600 to-cyan-400 p-[1px] shadow-sm">
-                  <span className="inline-flex rounded-full bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gray-900 sm:px-3 sm:py-1 sm:text-xs">
-                    {isAuthenticated ? 'Private + Public Learning' : 'Browse Public Content'}
-                  </span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 sm:text-sm min-w-0">
+              <span className="rounded-full bg-gradient-to-r from-blue-600 via-sky-600 to-cyan-400 p-[1px] shadow-sm">
+                <span className="inline-flex rounded-full bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-gray-900 sm:px-3 sm:py-1 sm:text-xs">
+                  {isAuthenticated ? 'Private + Public Learning' : 'Browse Public Content'}
                 </span>
-                {!isOnline ? (
-                  <Badge variant="destructive" className="px-2 py-0.5 text-[10px] sm:px-3 sm:py-1 sm:text-xs">
-                    <span className="relative flex h-1.5 w-1.5 mr-1">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75" />
-                      <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-500" />
-                    </span>
-                    Offline Mode Active
-                  </Badge>
-                ) : isAlumni ? (
-                  <span className="cp-pill inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-100/70 sm:px-3 sm:py-1 sm:text-xs">🎓 Alumni — Read Only</span>
-                ) : isAuthenticated ? (
-                  <Badge variant="live" className="px-2 py-0.5 text-[10px] sm:px-3 sm:py-1 sm:text-xs">
-                    <span className="relative flex h-1.5 w-1.5">
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                      <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    </span>
-                    Live & Connected
-                  </Badge>
-                ) : (
-                  <Badge variant="default" className="px-2 py-0.5 text-[10px] sm:px-3 sm:py-1 sm:text-xs">Browse Only</Badge>
-                )}
-              </div>
+              </span>
+              {!isOnline ? (
+                <Badge variant="destructive" className="px-2 py-0.5 text-[10px] sm:px-3 sm:py-1 sm:text-xs">
+                  <span className="relative flex h-1.5 w-1.5 mr-1">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75" />
+                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-500" />
+                  </span>
+                  Offline Mode Active
+                </Badge>
+              ) : isAlumni ? (
+                <span className="cp-pill inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 ring-1 ring-sky-100/70 sm:px-3 sm:py-1 sm:text-xs">🎓 Alumni — Read Only</span>
+              ) : isAuthenticated ? (
+                <Badge variant="live" className="px-2 py-0.5 text-[10px] sm:px-3 sm:py-1 sm:text-xs">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  </span>
+                  Live & Connected
+                </Badge>
+              ) : (
+                <Badge variant="default" className="px-2 py-0.5 text-[10px] sm:px-3 sm:py-1 sm:text-xs">Browse Only</Badge>
+              )}
+            </div>
 
-              <div
-                className="flex items-center gap-3 rounded-[1.25rem] border border-blue-100 bg-blue-50 px-3 py-2 shadow-sm cursor-pointer transition-all hover:bg-blue-100/70 active:scale-[0.98] sm:gap-4 sm:rounded-[1.5rem] sm:px-4 sm:py-3"
-                onClick={() => {
-                  if (!isAuthenticated) {
-                    promptLogin('view your profile');
-                  } else {
-                    setShowProfileModal(true);
-                  }
-                }}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    if (!isAuthenticated) {
-                      promptLogin('view your profile');
-                    } else {
-                      setShowProfileModal(true);
-                    }
-                  }
-                }}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => { if (!isAuthenticated) { promptLogin('view your profile'); return } setShowProfileModal(true); }}
+                className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm font-semibold text-gray-900 hover:bg-gray-50 transition-colors group"
+                aria-label="Open profile"
               >
-                <Avatar className="h-10 w-10 shadow-sm ring-4 ring-blue-100 sm:h-16 sm:w-16 [border:2px_solid_transparent] bg-gradient-to-r from-blue-600 via-sky-600 to-cyan-400 p-[2px] [&>div]:rounded-full">
-                  <AvatarImage src={user?.avatarUrl ?? undefined} alt="Student profile photo" />
-                  <AvatarFallback className="bg-green-50 font-black text-gray-900">{userInitials}</AvatarFallback>
-                </Avatar>
-                <div>
-                  <p className="cp-label text-[10px] sm:text-xs">Student profile</p>
-                  <p className="mt-0.5 cp-card-title text-sm text-gray-900 sm:mt-1">Campus identity</p>
-                  <p className="cp-body text-[11px] sm:text-sm">Clean, secure, and continuity-first</p>
+                <div className="w-7 h-7 rounded-full bg-gradient-to-br from-blue-600 to-sky-500 flex items-center justify-center text-white text-[11px] font-bold shadow-sm shadow-blue-600/20 overflow-hidden">
+                  {user?.avatarUrl ? (
+                    <img src={user.avatarUrl} alt="" className="w-7 h-7 rounded-full object-cover" />
+                  ) : userInitials}
                 </div>
-              </div>
+                <span className="hidden sm:inline truncate max-w-[120px]">{user?.fullName?.split(' ')[0] || 'Profile'}</span>
+              </button>
+              {onAskAI && (
+                <button
+                  onClick={onAskAI}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-sky-600 to-cyan-400 px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-md hover:shadow-lg transition-all"
+                  aria-label="Ask AI"
+                >
+                  <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                  <span className="hidden sm:inline">Ask AI</span>
+                </button>
+              )}
             </div>
           </div>
+          <p className="mt-2 sm:mt-0 text-xs sm:text-sm text-gray-500">Search every slide and past question in seconds.</p>
         </header>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-4 rounded-[2rem] border border-blue-100 bg-blue-50/95 p-4 shadow-[0_24px_80px_rgba(148,163,184,0.14)] sm:gap-5 sm:p-5 md:p-6 lg:p-7">
-          <aside className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1 lg:gap-4">
-            {spotlightStats.map((stat, index) => (
-              <article
-                key={stat.label}
-                className={`cp-fade-up rounded-[1.5rem] border-l-4 border-t border-blue-100 bg-white p-4 shadow-[0_12px_30px_rgba(59,130,246,0.08)] delay-${index + 1}`}
-                style={{ borderLeftColor: ['#2563eb', '#0ea5e9', '#22d3ee'][index] }}
-              >
-                <p className="cp-label">{stat.label}</p>
-                <p className="mt-2 text-2xl font-black tracking-tight bg-gradient-to-r from-blue-600 via-sky-600 to-cyan-400 bg-clip-text text-transparent">{stat.value}</p>
-              </article>
-            ))}
-          </aside>
 
           {!isAuthenticated && (
             <ReadOnlyBanner action="upload materials and access full features" />
@@ -380,7 +344,6 @@ export function VylixDashboard() {
             </div>
           </div>
         </div>
-      </div>
 
 
       <UploadMaterialModal

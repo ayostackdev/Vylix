@@ -4,13 +4,15 @@ import logging
 from contextlib import suppress
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import Any, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.database import get_db
 from app.deps import (
     CurrentUser,
@@ -21,17 +23,36 @@ from app.deps import (
 )
 from app.services.pdf import compress_pdf
 from app.services.ocr import extract_text_with_tesseract
-from app.services.ingestion import ingest_document, search_documents
 from app.services.docling_parser import parse_with_docling
 from app.services.gemini import (
     MAX_DOCUMENT_CONTEXT_CHARS,
     GeminiError,
-    chat as gemini_chat,
     error_response,
     general_chat,
+    grounded_chat as gemini_grounded_chat,
+)
+from app.services.evidence_context import (
+    EvidenceContext,
+    EvidenceLineSource,
+    build_evidence_context,
 )
 from app.services.rag import build_chunks
 from app.services.vector_store import SearchResult, VectorStore
+from app.services.ingestion import search_documents
+
+settings = get_settings()
+_ingestion_client: httpx.AsyncClient | None = None
+
+
+def _get_ingestion_client() -> httpx.AsyncClient:
+    """Shared AsyncClient for calls to the ingestion service."""
+    global _ingestion_client
+    if _ingestion_client is None:
+        _ingestion_client = httpx.AsyncClient(
+            base_url=settings.ingestion_service_url,
+            timeout=httpx.Timeout(120.0),
+        )
+    return _ingestion_client
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +135,7 @@ async def compress_document(file: UploadFile = File(...)) -> CompressResponse:
 
     source_path = await _stream_upload_to_temp(file, suffix)
 
-    compressed_path = compress_pdf(source_path)
+    compressed_path = await run_in_threadpool(compress_pdf, source_path)
     return CompressResponse(
         original_name=file.filename or "document.pdf",
         compressed_name=compressed_path.name,
@@ -130,7 +151,8 @@ async def parse_document(file: UploadFile = File(...)) -> ParseResponse:
     source_path = await _stream_upload_to_temp(file, suffix)
 
     try:
-        parsed_document = parse_with_docling(
+        parsed_document = await run_in_threadpool(
+            parse_with_docling,
             source_path,
             document_id=Path(file.filename or source_path.name).stem,
             source_name=file.filename or source_path.name,
@@ -153,14 +175,23 @@ async def parse_document(file: UploadFile = File(...)) -> ParseResponse:
 @router.post("/ingest", response_model=IngestResponse)
 async def ingest_uploaded_document(
     file: UploadFile = File(...),
-    department_code: str = Query(default="COLPHY")
+    department_code: str = Query(default="COLPHY"),
+    course_code: str | None = Query(default=None),
 ) -> IngestResponse:
     suffix = Path(file.filename or "document.pdf").suffix or ".pdf"
 
     source_path = await _stream_upload_to_temp(file, suffix)
 
     try:
-        result = ingest_document(source_path, department_code=department_code)
+        source_name = file.filename or source_path.name
+        result = await ingest_document(
+            source_path,
+            department_code=department_code,
+            source_name=source_name,
+            course_code=course_code or "",
+            doc_type="document",
+            doc_title=source_name,
+        )
         return IngestResponse(
             document_id=result.document_id,
             source_name=result.source_name,
@@ -180,7 +211,7 @@ async def ingest_uploaded_document(
 
 @router.get("/search", response_model=SearchResponse)
 async def search_document_chunks(query: str, top_k: int = 5) -> SearchResponse:
-    results = search_documents(query, top_k=top_k)
+    results = await run_in_threadpool(search_documents, query, top_k=top_k)
     return SearchResponse(
         query=query,
         results=[
@@ -224,7 +255,11 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    status: Literal["answered", "insufficient_evidence"]
     answer: str
+    cited_lines: list[str]
+    missing_info: str | None
+    line_sources: dict[str, EvidenceLineSource]
     context_chunks: list[str]
     follow_up_questions: list[str]
     citations: list[DocumentCitation] = Field(default_factory=list)
@@ -257,30 +292,11 @@ def _citations_from_results(results: list[SearchResult]) -> list[DocumentCitatio
 
 def _document_chat_context(
     results: list[SearchResult],
-) -> tuple[str, list[SearchResult]]:
-    sections: list[str] = []
-    included_results: list[SearchResult] = []
-    context_length = 0
-
-    for result in results:
-        source_label = (
-            f"[{result.source_name}, p. {result.page_number}]"
-            if result.page_number is not None
-            else f"[{result.source_name}, chunk {result.chunk_index + 1}]"
-        )
-        section = f"{source_label}\n{result.text}"
-        section_length = len(section) + (2 if sections else 0)
-        if context_length + section_length > MAX_DOCUMENT_CONTEXT_CHARS:
-            if not sections and len(source_label) + 1 < MAX_DOCUMENT_CONTEXT_CHARS:
-                available_chars = MAX_DOCUMENT_CONTEXT_CHARS - len(source_label) - 1
-                sections.append(f"{source_label}\n{result.text[:available_chars]}")
-                included_results.append(result)
-            break
-        sections.append(section)
-        included_results.append(result)
-        context_length += section_length
-
-    return "\n\n".join(sections), included_results
+) -> EvidenceContext:
+    return build_evidence_context(
+        results,
+        max_chars=MAX_DOCUMENT_CONTEXT_CHARS,
+    )
 
 
 _vector_store_for_chat = VectorStore()
@@ -303,36 +319,56 @@ async def chat_with_document(
 
     if not results:
         return ChatResponse(
+            status="insufficient_evidence",
             answer="I couldn't find relevant content in this document to answer your question. Try rephrasing or asking about a different topic.",
+            cited_lines=[],
+            missing_info="No relevant document passages were retrieved for this question.",
+            line_sources={},
             context_chunks=[],
             follow_up_questions=[],
             citations=[],
         )
 
-    best = results[0]
-    context_text, context_results = _document_chat_context(results)
-    context_chunks = [result.text for result in context_results]
+    evidence = _document_chat_context(results)
+    if not evidence.line_sources:
+        return ChatResponse(
+            status="insufficient_evidence",
+            answer="I couldn't find a complete evidence block in this document to answer your question.",
+            cited_lines=[],
+            missing_info="The retrieved passages could not fit in the grounded context without being cut off.",
+            line_sources={},
+            context_chunks=[],
+            follow_up_questions=[],
+            citations=[],
+        )
+    context_chunks = [result.text for result in evidence.included_results]
+    best = evidence.included_results[0]
 
     # Retrieval found something and Gemini will be invoked — only now spend
     # the query so a miss doesn't burn the user's quota.
     await spend_ai_query(user, db)
 
     try:
-        ai_answer = await run_in_threadpool(
-            gemini_chat, payload.query, context_text, user_id=user.id
+        ai_answer = await gemini_grounded_chat(
+            payload.query,
+            evidence.text,
+            set(evidence.line_sources),
+            user_id=user.id,
         )
     except GeminiError as exc:
         status_code, detail = error_response(exc)
         raise HTTPException(status_code=status_code, detail=detail)
-    answer = ai_answer if ai_answer else best.text[:500]
-
     follow_up_questions = _generate_follow_ups(best.text, payload.query)
 
     return ChatResponse(
-        answer=answer,
+        status=ai_answer.status,
+        answer=ai_answer.answer,
+        cited_lines=ai_answer.cited_lines,
+        missing_info=ai_answer.missing_info,
+        line_sources=evidence.line_sources,
         context_chunks=context_chunks,
         follow_up_questions=follow_up_questions,
-        citations=_citations_from_results(context_results),
+        citations=_citations_from_results(evidence.included_results),
     )
 
 
@@ -384,7 +420,7 @@ async def general_chat_endpoint(
     )
 
     try:
-        answer = await run_in_threadpool(general_chat, history_text, user_id=user.id)
+        answer = await general_chat(history_text, user_id=user.id)
     except GeminiError as exc:
         status_code, detail = error_response(exc)
         raise HTTPException(status_code=status_code, detail=detail)

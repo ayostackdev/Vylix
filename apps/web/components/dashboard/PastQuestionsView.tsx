@@ -176,7 +176,7 @@ export function PastQuestionsView() {
       </div>
 
       {/* Content */}
-      <div className="rounded-[1.75rem] border border-sky-100 bg-white p-5 shadow-sm">
+      <div className="rounded-[1.75rem] border border-sky-100 bg-white p-5 pb-24 shadow-sm sm:pb-5">
         {isLoading ? (
           <div className="flex justify-center py-12">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-sky-200 border-t-blue-600" />

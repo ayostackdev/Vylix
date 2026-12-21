@@ -13,19 +13,29 @@ to get push notifications for critical events.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any
-from urllib.request import Request, urlopen
 
+import httpx
 import sentry_sdk
 
 from app.core.config import get_settings
 
 logger = logging.getLogger("vylix.alert")
 
+_http_client: httpx.AsyncClient | None = None
 
-def alert_critical(
+
+def _get_http_client() -> httpx.AsyncClient:
+    global _http_client
+    if _http_client is None:
+        _http_client = httpx.AsyncClient(timeout=httpx.Timeout(5.0))
+    return _http_client
+
+
+async def alert_critical(
     message: str,
     *,
     source: str = "unknown",
@@ -54,14 +64,14 @@ def alert_critical(
                 scope.set_extra(k, v)
         sentry_sdk.capture_message(message, level="error")
 
-    # Optional webhook (Slack, Discord, etc.)
+    # Optional webhook (Slack, Discord, etc.) — non-blocking
     settings = get_settings()
     webhook_url = getattr(settings, "alert_webhook_url", None)
     if webhook_url:
-        _send_webhook(webhook_url, message, source, extra)
+        await _send_webhook(webhook_url, message, source, extra)
 
 
-def _send_webhook(
+async def _send_webhook(
     url: str, message: str, source: str, extra: dict[str, Any] | None
 ) -> None:
     """Best-effort POST to a webhook URL. Never raises."""
@@ -70,9 +80,8 @@ def _send_webhook(
             "text": f"*[{source}]* {message}",
             "source": source,
             "extra": extra or {},
-        }).encode()
-        req = Request(url, data=payload, headers={"Content-Type": "application/json"})
-        with urlopen(req, timeout=5) as resp:
-            resp.read()
+        })
+        client = _get_http_client()
+        await client.post(url, json=payload, headers={"Content-Type": "application/json"})
     except Exception as exc:
         logger.warning("Alert webhook failed: %s", exc)

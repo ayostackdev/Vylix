@@ -18,9 +18,10 @@ interface InteractiveSidebarProps {
   isOpen?: boolean
   onOpenChange?: (open: boolean) => void
   isReadOnly?: boolean
+  onAttachDocument?: (file: File) => Promise<void>
 }
 
-export function InteractiveSidebar({ selectedDoc, isOpen: controlledOpen, onOpenChange, isReadOnly = false }: InteractiveSidebarProps) {
+export function InteractiveSidebar({ selectedDoc, isOpen: controlledOpen, onOpenChange, isReadOnly = false, onAttachDocument }: InteractiveSidebarProps) {
   const { promptLogin } = useAuth()
   const [internalOpen, setInternalOpen] = useState(false)
   const isOpen = controlledOpen ?? internalOpen
@@ -171,7 +172,7 @@ export function InteractiveSidebar({ selectedDoc, isOpen: controlledOpen, onOpen
           </Tabs.List>
 
           <div className="flex-1 min-h-0 overflow-hidden relative">
-            <Tabs.Content value="professor" className="h-full"><AIProfessorTab selectedDoc={selectedDoc} isReadOnly={isReadOnly} /></Tabs.Content>
+            <Tabs.Content value="professor" className="h-full"><AIProfessorTab selectedDoc={selectedDoc} isReadOnly={isReadOnly} onAttachDocument={onAttachDocument} /></Tabs.Content>
             <Tabs.Content value="practice" className="h-full"><PracticeTab selectedDoc={selectedDoc} isReadOnly={isReadOnly} /></Tabs.Content>
             <Tabs.Content value="cards" className="h-full"><FlashcardTab selectedDoc={selectedDoc} isReadOnly={isReadOnly} /></Tabs.Content>
             <Tabs.Content value="vault" className="h-full"><OfflineVaultTab selectedDoc={selectedDoc} isReadOnly={isReadOnly} /></Tabs.Content>

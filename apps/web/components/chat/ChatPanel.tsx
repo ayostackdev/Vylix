@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { authFetchRaw } from '@/lib/auth-fetch';
 import { documentChatCacheKey, getQaCached, putQaCached, type DocumentChatResult } from '@/lib/qa-cache';
+import { GroundedAnswer } from './GroundedAnswer';
 import { SourceCitations } from './SourceCitations';
 
 
@@ -10,6 +11,9 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
   citations?: DocumentChatResult['citations'];
+  status?: DocumentChatResult['status'];
+  missingInfo?: string | null;
+  lineSources?: DocumentChatResult['line_sources'];
 }
 
 interface ChatPanelProps {
@@ -41,7 +45,14 @@ export function ChatPanel({ documentId, documentTitle, onClose }: ChatPanelProps
       if (cached) {
         setMessages((prev) => [
           ...prev,
-          { role: 'assistant', content: cached.answer, citations: cached.citations },
+          {
+            role: 'assistant',
+            content: cached.answer,
+            citations: cached.citations,
+            status: cached.status,
+            missingInfo: cached.missing_info,
+            lineSources: cached.line_sources,
+          },
         ]);
         setFollowUps(cached.follow_up_questions ?? []);
         return;
@@ -54,9 +65,13 @@ export function ChatPanel({ documentId, documentTitle, onClose }: ChatPanelProps
 
       if (!res.ok) throw new Error('Chat request failed');
 
-      const data = await res.json();
+      const data = (await res.json()) as DocumentChatResult;
       await putQaCached(cacheKey, {
+        status: data.status,
         answer: data.answer,
+        cited_lines: data.cited_lines,
+        missing_info: data.missing_info,
+        line_sources: data.line_sources,
         context_chunks: data.context_chunks,
         follow_up_questions: data.follow_up_questions,
         citations: data.citations,
@@ -65,6 +80,9 @@ export function ChatPanel({ documentId, documentTitle, onClose }: ChatPanelProps
         role: 'assistant',
         content: data.answer,
         citations: data.citations,
+        status: data.status,
+        missingInfo: data.missing_info,
+        lineSources: data.line_sources,
       };
       setMessages((prev) => [...prev, assistantMessage]);
       setFollowUps(data.follow_up_questions ?? []);
@@ -113,7 +131,16 @@ export function ChatPanel({ documentId, documentTitle, onClose }: ChatPanelProps
                     : 'bg-gray-100 text-gray-800 rounded-bl-md'
                 }`}
               >
-                {msg.content}
+                {msg.role === 'assistant' ? (
+                  <GroundedAnswer
+                    answer={msg.content}
+                    status={msg.status}
+                    missingInfo={msg.missingInfo}
+                    lineSources={msg.lineSources}
+                  />
+                ) : (
+                  msg.content
+                )}
                 {msg.role === 'assistant' && <SourceCitations citations={msg.citations} />}
               </div>
             </div>

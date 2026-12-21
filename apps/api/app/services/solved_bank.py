@@ -97,7 +97,7 @@ def material_full_text(material_id: str) -> str | None:
     return "\n\n".join(str(row["content"]) for row in rows)
 
 
-def extract_questions(text: str, user_id: str | None = None) -> list[dict[str, Any]]:
+async def extract_questions(text: str, user_id: str | None = None) -> list[dict[str, Any]]:
     """Stage 1: pull individual exam questions out of a past-question paper."""
     system = (
         "You are parsing a university past-question exam paper into individual questions. "
@@ -106,7 +106,7 @@ def extract_questions(text: str, user_id: str | None = None) -> list[dict[str, A
         "If a question is unclear, include it as written. No markdown, no code fences."
     )
     prompt = f"Exam paper:\n{text[:MAX_EXTRACT_CHARS]}\n\nExtract every exam question as JSON."
-    result = gemini.call(prompt, system_instruction=system, user_id=user_id, feature="solved_bank_extract")
+    result = await gemini.call(prompt, system_instruction=system, user_id=user_id, feature="solved_bank_extract")
     if not result:
         return []
     parsed = _parse_json(result)
@@ -119,7 +119,7 @@ def extract_questions(text: str, user_id: str | None = None) -> list[dict[str, A
     return [q for q in questions if isinstance(q, dict) and str(q.get("text") or "").strip()]
 
 
-def solve_question(
+async def solve_question(
     course_code: str,
     question: str,
     user_id: str | None = None,
@@ -134,7 +134,7 @@ def solve_question(
     )
     prompt = f"Question: {question}\n\nSolve it."
     usage: list[tuple[int, int]] = []
-    result = gemini.call(
+    result = await gemini.call(
         prompt, system_instruction=system, user_id=user_id, usage=usage,
         feature="solved_bank_solve",
     )

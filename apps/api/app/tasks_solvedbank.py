@@ -7,6 +7,7 @@ with a chord callback. A weekly ``refill_all`` keeps every course topped up.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from uuid import uuid4
@@ -179,7 +180,7 @@ def generate_for_course(
         if not text:
             continue
         try:
-            extracted = extract_questions(text)
+            extracted = asyncio.run(extract_questions(text))
         except Exception:
             logger.exception("Question extraction failed for material %s", material["id"])
             continue
@@ -221,7 +222,7 @@ def solve_question_task(self, question_id: str) -> dict:
         return {"question_id": question_id, "status": "missing"}
 
     try:
-        answer, cost = solve_question(str(row["course_code"]), str(row["question_text"]))
+        answer, cost = asyncio.run(solve_question(str(row["course_code"]), str(row["question_text"])))
         _mark_solved(question_id, json.dumps(answer, ensure_ascii=False), cost)
         return {"question_id": question_id, "status": "completed", "cost_usd": cost}
     except Exception as exc:

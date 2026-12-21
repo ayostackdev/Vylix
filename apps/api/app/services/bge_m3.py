@@ -147,7 +147,15 @@ class BGEM3EmbeddingFunction:
         return result
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        return self.encode(texts)["dense_vecs"].tolist()
+        dense, _sparse = self.embed_hybrid(texts)
+        return dense
+
+    def embed_hybrid(
+        self, texts: list[str]
+    ) -> tuple[list[list[float]], list[dict[int, float]]]:
+        """Return dense and sparse document vectors from one model pass."""
+        encoded = self.encode(texts)
+        return encoded["dense_vecs"].tolist(), encoded["lexical_weights"]
 
     def embed_query(self, text: str) -> list[float]:
         return self.embed_documents([text])[0]

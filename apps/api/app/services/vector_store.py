@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from app.services.embeddings import (
     HashingEmbeddingFunction,
     get_embedding_function,
 )
+from app.services.qdrant_hybrid import QdrantHybridStore
 
 try:
     import chromadb
@@ -35,6 +37,11 @@ class SearchResult:
     score: float
     page_number: int | None = None
     snippet: str = ""
+    section_path: str | None = None
+    parent_id: str | None = None
+    page_start: int | None = None
+    page_end: int | None = None
+    doc_type: str = "document"
 
 
 def _vector_literal(vector: list[float]) -> str:
@@ -73,6 +80,18 @@ class PgVectorBackend:
     def _supports_colbert(self) -> bool:
         return bool(getattr(self.embedding_function, "supports_colbert", False))
 
+    def _embed_hybrid(
+        self, texts: list[str]
+    ) -> tuple[list[list[float]], list[dict[int, float]] | None]:
+        embed_hybrid = getattr(self.embedding_function, "embed_hybrid", None)
+        if self._supports_sparse() and callable(embed_hybrid):
+            dense, sparse = embed_hybrid(texts)
+            return dense, sparse
+        dense = self.embedding_function.embed_documents(texts)
+        if self._supports_sparse():
+            return dense, self.embedding_function.embed_sparse(texts)
+        return dense, None
+
     def _run_scope_sync(self, document_id: str, cursor: Any) -> None:
         cursor.execute(_SCOPE_SYNC, (document_id,))
         if cursor.rowcount == 0:
@@ -91,13 +110,12 @@ class PgVectorBackend:
         metadata: dict[str, Any] | None = None,
     ) -> int:
         del metadata
-        vectors = self.embedding_function.embed_documents(chunks)
+        vectors, sparse = self._embed_hybrid(chunks)
         sparse_weights: list[str] | None = None
-        if self._supports_sparse():
-            lexical = self.embedding_function.embed_sparse(chunks)
+        if sparse is not None:
             sparse_weights = [
                 json.dumps({str(token): float(weight) for token, weight in weights.items()})
-                for weights in lexical
+                for weights in sparse
             ]
         rows = [
             (
@@ -132,7 +150,13 @@ class PgVectorBackend:
         parents: list[str],
         children_by_parent: list[list[str]],
         metadata: dict[str, Any] | None = None,
-        parent_page_numbers: list[int | None] | None = None,
+        parent_page_numbers: Sequence[int | None] | None = None,
+        embedding_texts_by_parent: list[list[str]] | None = None,
+        child_page_numbers_by_parent: Sequence[Sequence[int | None]] | None = None,
+        encoded_hybrid: tuple[
+            list[list[float]], list[dict[int, float]]
+        ] | None = None,
+        parent_section_paths: list[str] | None = None,
     ) -> int:
         """Store parent windows (raw, unembedded) plus embedded child windows.
 
@@ -140,22 +164,59 @@ class PgVectorBackend:
         so retrieval can match the small child but answer with the full parent
         context.
         """
-        del metadata
         if len(parents) != len(children_by_parent):
             raise ValueError("parents and children_by_parent must align")
         if parent_page_numbers is None:
             parent_page_numbers = [None] * len(parents)
         if len(parent_page_numbers) != len(parents):
             raise ValueError("parent_page_numbers must align with parents")
+        if parent_section_paths is None:
+            parent_section_paths = ["Document"] * len(parents)
+        if len(parent_section_paths) != len(parents):
+            raise ValueError("parent_section_paths must align with parents")
+        doc_type = str((metadata or {}).get("doc_type") or "document")
+        if child_page_numbers_by_parent is None:
+            child_page_numbers = [
+                [parent_page_numbers[index]] * len(group)
+                for index, group in enumerate(children_by_parent)
+            ]
+        else:
+            if len(child_page_numbers_by_parent) != len(children_by_parent):
+                raise ValueError("child_page_numbers_by_parent must align with children")
+            if any(
+                len(raw_group) != len(page_group)
+                for raw_group, page_group in zip(
+                    children_by_parent, child_page_numbers_by_parent
+                )
+            ):
+                raise ValueError("child page groups must align with child groups")
+            child_page_numbers = child_page_numbers_by_parent
         child_texts = [child for group in children_by_parent for child in group]
+        if embedding_texts_by_parent is None:
+            embedding_texts = child_texts
+        else:
+            if len(embedding_texts_by_parent) != len(children_by_parent):
+                raise ValueError("embedding_texts_by_parent must align with children")
+            for raw_group, embedding_group in zip(
+                children_by_parent, embedding_texts_by_parent
+            ):
+                if len(raw_group) != len(embedding_group):
+                    raise ValueError("embedding text groups must align with child groups")
+            embedding_texts = [
+                text for group in embedding_texts_by_parent for text in group
+            ]
 
-        vectors = self.embedding_function.embed_documents(child_texts)
+        if encoded_hybrid is None:
+            vectors, sparse = self._embed_hybrid(embedding_texts)
+        else:
+            vectors, sparse = encoded_hybrid
+            if len(vectors) != len(child_texts) or len(sparse) != len(child_texts):
+                raise ValueError("encoded vectors must align with child chunks")
         sparse_weights: list[str] | None = None
-        if self._supports_sparse():
-            lexical = self.embedding_function.embed_sparse(child_texts)
+        if sparse is not None:
             sparse_weights = [
                 json.dumps({str(token): float(weight) for token, weight in weights.items()})
-                for weights in lexical
+                for weights in sparse
             ]
 
         with get_connection() as conn, conn.cursor() as cursor:
@@ -167,8 +228,9 @@ class PgVectorBackend:
                 cursor.execute(
                     """
                     INSERT INTO material_parents
-                        (document_id, source_name, parent_index, content, page_number)
-                    VALUES (%s, %s, %s, %s, %s)
+                        (document_id, source_name, parent_index, content, page_number,
+                         section_path, doc_type)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
                     RETURNING id
                     """,
                     (
@@ -177,6 +239,8 @@ class PgVectorBackend:
                         parent_index,
                         parent_text,
                         parent_page_numbers[parent_index],
+                        parent_section_paths[parent_index],
+                        doc_type,
                     ),
                 )
                 row = cursor.fetchone()
@@ -185,7 +249,7 @@ class PgVectorBackend:
             rows = []
             global_index = 0
             for group_index, group in enumerate(children_by_parent):
-                for chunk in group:
+                for child_index, chunk in enumerate(group):
                     rows.append(
                         (
                             document_id,
@@ -195,7 +259,7 @@ class PgVectorBackend:
                             _vector_literal(vectors[global_index]),
                             sparse_weights[global_index] if sparse_weights else "{}",
                             parent_ids[group_index],
-                            parent_page_numbers[group_index],
+                            child_page_numbers[group_index][child_index],
                         )
                     )
                     global_index += 1
@@ -222,18 +286,28 @@ class PgVectorBackend:
         university_id: str | None = None,
         enable_colbert: bool | None = None,
     ) -> list[SearchResult]:
-        vector = self.embedding_function.embed_query(text)
-        sparse: dict[int, float] | None = None
-        if self._supports_sparse():
-            sparse = self.embedding_function.embed_sparse([text])[0]
+        embed_hybrid = getattr(self.embedding_function, "embed_hybrid", None)
+        if self._supports_sparse() and callable(embed_hybrid):
+            vectors, sparse_vectors = embed_hybrid([text])
+            vector = vectors[0]
+            sparse: dict[int, float] | None = sparse_vectors[0]
+        else:
+            vector = self.embedding_function.embed_query(text)
+            sparse = (
+                self.embedding_function.embed_sparse([text])[0]
+                if self._supports_sparse()
+                else None
+            )
 
         candidate_count = max(top_k, settings.embedding_candidate_count)
         with get_connection() as conn, conn.cursor() as cursor:
             cursor.execute(
                 """
                 SELECT mc.id, mc.document_id, mc.source_name, mc.chunk_index,
+                       mc.parent_id,
                        mc.page_number,
                        mc.content, mc.sparse_weights, mp.content AS parent_content,
+                       mp.section_path, mp.doc_type,
                        1 - (mc.embedding <=> %s::vector) AS similarity
                 FROM material_chunks mc
                 LEFT JOIN material_parents mp ON mp.id = mc.parent_id
@@ -305,6 +379,18 @@ class PgVectorBackend:
                         int(row["page_number"]) if row.get("page_number") is not None else None
                     ),
                     snippet=str(row["content"]),
+                    parent_id=(
+                        str(row["parent_id"])
+                        if row.get("parent_id") is not None
+                        else None
+                    ),
+                    page_start=(
+                        int(row["page_number"])
+                        if row.get("page_number") is not None
+                        else None
+                    ),
+                    section_path=row.get("section_path") or "Document",
+                    doc_type=row.get("doc_type") or "document",
                 )
             )
         return results
@@ -392,6 +478,7 @@ class VectorStore:
         self._client = None
         self._collection = None
         self._pg_backend: PgVectorBackend | None = None
+        self._qdrant_backend: QdrantHybridStore | None = None
 
         selected = (backend or settings.vector_store_backend or "auto").lower()
         if selected not in ("auto", "pgvector", "chromadb"):
@@ -399,6 +486,7 @@ class VectorStore:
             selected = "auto"
 
         provider_embedding = embedding_function or get_embedding_function()
+        self._provider_embedding = provider_embedding
         provider_dims = int(
             getattr(provider_embedding, "dimensions", None) or settings.embedding_dimensions
         )
@@ -429,6 +517,21 @@ class VectorStore:
             logger.info(
                 "Vector store: pgvector (%s)",
                 self._pg_backend.embedding_function.name(),
+            )
+
+        if settings.qdrant_reads_enabled and not settings.qdrant_enabled:
+            raise ValueError("QDRANT_READS_ENABLED requires QDRANT_ENABLED=true.")
+        if settings.qdrant_shadow_queries_enabled and not settings.qdrant_enabled:
+            raise ValueError(
+                "QDRANT_SHADOW_QUERIES_ENABLED requires QDRANT_ENABLED=true."
+            )
+        if settings.qdrant_enabled:
+            self._qdrant_backend = QdrantHybridStore(
+                url=settings.qdrant_url,
+                api_key=settings.qdrant_api_key,
+                collection_name=settings.qdrant_collection,
+                embedding_function=provider_embedding,
+                upsert_batch_size=settings.qdrant_upsert_batch_size,
             )
 
         if self._pg_backend is None:
@@ -470,45 +573,143 @@ class VectorStore:
         parents: list[str],
         children_by_parent: list[list[str]],
         metadata: dict[str, Any] | None = None,
-        parent_page_numbers: list[int | None] | None = None,
+        parent_page_numbers: Sequence[int | None] | None = None,
+        embedding_texts_by_parent: list[list[str]] | None = None,
+        child_page_numbers_by_parent: Sequence[Sequence[int | None]] | None = None,
+        qdrant_payloads_by_parent: list[list[dict[str, Any]]] | None = None,
+        parent_section_paths: list[str] | None = None,
     ) -> int:
-        """Prefer pgvector parent/child storage; flatten to plain chunks for ChromaDB."""
+        """Dual-write hierarchical chunks to Qdrant and the existing vector store."""
         if len(parents) != len(children_by_parent):
             raise ValueError("parents and children_by_parent must align")
         if parent_page_numbers is not None and len(parent_page_numbers) != len(parents):
             raise ValueError("parent_page_numbers must align with parents")
+        if parent_section_paths is not None and len(parent_section_paths) != len(parents):
+            raise ValueError("parent_section_paths must align with parents")
+        if embedding_texts_by_parent is not None:
+            if len(embedding_texts_by_parent) != len(children_by_parent):
+                raise ValueError("embedding_texts_by_parent must align with children")
+            if any(
+                len(raw_group) != len(embedding_group)
+                for raw_group, embedding_group in zip(
+                    children_by_parent, embedding_texts_by_parent
+                )
+            ):
+                raise ValueError("embedding text groups must align with child groups")
+        if child_page_numbers_by_parent is not None:
+            if len(child_page_numbers_by_parent) != len(children_by_parent):
+                raise ValueError("child_page_numbers_by_parent must align with children")
+            if any(
+                len(raw_group) != len(page_group)
+                for raw_group, page_group in zip(
+                    children_by_parent, child_page_numbers_by_parent
+                )
+            ):
+                raise ValueError("child page groups must align with child groups")
+        if qdrant_payloads_by_parent is not None:
+            if len(qdrant_payloads_by_parent) != len(children_by_parent):
+                raise ValueError("qdrant_payloads_by_parent must align with children")
+            if any(
+                len(raw_group) != len(payload_group)
+                for raw_group, payload_group in zip(
+                    children_by_parent, qdrant_payloads_by_parent
+                )
+            ):
+                raise ValueError("Qdrant payload groups must align with child groups")
+
+        child_texts = [child for group in children_by_parent for child in group]
+        embedding_texts = (
+            [text for group in embedding_texts_by_parent for text in group]
+            if embedding_texts_by_parent is not None
+            else child_texts
+        )
+        encoded_hybrid: tuple[
+            list[list[float]], list[dict[int, float]]
+        ] | None = None
+        if self._qdrant_backend is not None and child_texts:
+            embed_hybrid = getattr(self._provider_embedding, "embed_hybrid", None)
+            if not callable(embed_hybrid):
+                raise RuntimeError(
+                    "The enabled Qdrant sidecar requires a BGE-M3 hybrid encoder."
+                )
+            encoded_hybrid = embed_hybrid(embedding_texts)
+
+        stored_count: int
+        use_chroma = self._pg_backend is None
         if self._pg_backend is not None:
             try:
-                return self._pg_backend.upsert_hierarchical_document(
+                stored_count = self._pg_backend.upsert_hierarchical_document(
                     document_id,
                     source_name,
                     parents,
                     children_by_parent,
                     metadata or {},
                     parent_page_numbers=parent_page_numbers,
+                    parent_section_paths=parent_section_paths,
+                    embedding_texts_by_parent=embedding_texts_by_parent,
+                    child_page_numbers_by_parent=child_page_numbers_by_parent,
+                    encoded_hybrid=encoded_hybrid,
                 )
             except Exception:
                 logger.exception(
                     "pgvector hierarchical upsert failed for %s; falling back to ChromaDB",
                     document_id,
                 )
-        child_texts = [child for group in children_by_parent for child in group]
-        child_page_numbers = (
-            [
-                page_number
-                for page_number, group in zip(parent_page_numbers, children_by_parent)
-                for _ in group
-            ]
-            if parent_page_numbers is not None
-            else None
-        )
-        return self._chroma_upsert(
-            document_id,
-            source_name,
-            child_texts,
-            metadata or {},
-            chunk_page_numbers=child_page_numbers,
-        )
+                use_chroma = True
+        if use_chroma:
+            child_page_numbers = child_page_numbers_by_parent
+            if child_page_numbers is not None:
+                child_page_numbers = [
+                    page_number
+                    for group in child_page_numbers
+                    for page_number in group
+                ]
+            elif parent_page_numbers is not None:
+                child_page_numbers = [
+                    page_number
+                    for page_number, group in zip(
+                        parent_page_numbers, children_by_parent
+                    )
+                    for _ in group
+                ]
+            stored_count = self._chroma_upsert(
+                document_id,
+                source_name,
+                child_texts,
+                metadata or {},
+                chunk_page_numbers=child_page_numbers,
+                embedding_texts=(
+                    embedding_texts if embedding_texts_by_parent is not None else None
+                ),
+            )
+
+        if self._qdrant_backend is not None and child_texts:
+            if qdrant_payloads_by_parent is None:
+                logger.warning(
+                    "Skipping Qdrant upsert for %s: chunk payload metadata is missing.",
+                    document_id,
+                )
+            else:
+                try:
+                    if encoded_hybrid is None:
+                        raise RuntimeError(
+                            "Qdrant upsert has no BGE-M3 hybrid vectors."
+                        )
+                    self._qdrant_backend.upsert_document(
+                        document_id=document_id,
+                        payloads=[
+                            payload
+                            for group in qdrant_payloads_by_parent
+                            for payload in group
+                        ],
+                        encoded_hybrid=encoded_hybrid,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Qdrant sidecar upsert failed for %s; existing vector store remains active.",
+                        document_id,
+                    )
+        return stored_count
 
     def _chroma_upsert(
         self,
@@ -517,11 +718,17 @@ class VectorStore:
         chunks: list[str],
         metadata: dict[str, Any],
         chunk_page_numbers: list[int | None] | None = None,
+        embedding_texts: list[str] | None = None,
     ) -> int:
         if chunk_page_numbers is not None and len(chunk_page_numbers) != len(chunks):
             raise ValueError("chunk_page_numbers must align with chunks")
+        if embedding_texts is not None and len(embedding_texts) != len(chunks):
+            raise ValueError("embedding_texts must align with chunks")
         chunk_ids = [f"{document_id}-{index}" for index in range(len(chunks))]
         if self._collection is not None:
+            upsert_kwargs: dict[str, Any] = {}
+            if embedding_texts is not None:
+                upsert_kwargs["embeddings"] = self.embedding_function(embedding_texts)
             self._collection.upsert(
                 ids=chunk_ids,
                 documents=chunks,
@@ -542,6 +749,7 @@ class VectorStore:
                     }
                     for index in range(len(chunks))
                 ],
+                **upsert_kwargs,
             )
         else:
             self._fallback_records.extend(
@@ -551,6 +759,11 @@ class VectorStore:
                     "source_name": source_name,
                     "chunk_index": index,
                     "text": chunk,
+                    "embedding_text": (
+                        embedding_texts[index]
+                        if embedding_texts is not None
+                        else chunk
+                    ),
                     "metadata": metadata,
                     "page_number": (
                         chunk_page_numbers[index]
@@ -570,7 +783,45 @@ class VectorStore:
         document_id: str | None = None,
         university_id: str | None = None,
         enable_colbert: bool | None = None,
+        user_id: str | None = None,
+        doc_type: str | None = None,
     ) -> list[SearchResult]:
+        if self._qdrant_backend is not None and user_id:
+            if settings.qdrant_reads_enabled:
+                try:
+                    qdrant_results = self._qdrant_results(
+                        text,
+                        top_k=top_k,
+                        user_id=user_id,
+                        course_id=course_id,
+                        doc_type=doc_type,
+                        document_id=document_id,
+                    )
+                    if qdrant_results:
+                        return qdrant_results
+                    logger.info(
+                        "Qdrant returned no results for user-scoped query; falling back."
+                    )
+                except Exception:
+                    logger.exception(
+                        "Qdrant hybrid query failed; falling back to pgvector."
+                    )
+            elif settings.qdrant_shadow_queries_enabled:
+                try:
+                    shadow_results = self._qdrant_backend.query(
+                        text,
+                        user_id=user_id,
+                        course_id=course_id,
+                        doc_type=doc_type,
+                        document_id=document_id,
+                    )
+                    logger.info(
+                        "Qdrant shadow query returned %d results for user-scoped query.",
+                        len(shadow_results),
+                    )
+                except Exception:
+                    logger.exception("Qdrant shadow query failed.")
+
         if self._pg_backend is not None:
             try:
                 return self._pg_backend.query(
@@ -590,6 +841,56 @@ class VectorStore:
             document_id=document_id,
             university_id=university_id,
         )
+
+    def _qdrant_results(
+        self,
+        text: str,
+        *,
+        top_k: int,
+        user_id: str,
+        course_id: str | None,
+        doc_type: str | None,
+        document_id: str | None,
+    ) -> list[SearchResult]:
+        if self._qdrant_backend is None:
+            return []
+        results = self._qdrant_backend.query(
+            text,
+            user_id=user_id,
+            course_id=course_id,
+            doc_type=doc_type,
+            document_id=document_id,
+        )
+        return [
+            SearchResult(
+                id=result["id"],
+                document_id=str(result["payload"].get("doc_id", "")),
+                source_name=str(result["payload"].get("doc_title", "")),
+                chunk_index=int(result["payload"].get("chunk_order", 0)),
+                text=str(result["payload"].get("raw_chunk_text", "")),
+                score=float(result["score"]),
+                page_number=(
+                    int(result["payload"]["page_start"])
+                    if result["payload"].get("page_start") is not None
+                    else None
+                ),
+                snippet=str(result["payload"].get("raw_chunk_text", "")),
+                section_path=result["payload"].get("section_path"),
+                parent_id=result["payload"].get("parent_id"),
+                page_start=(
+                    int(result["payload"]["page_start"])
+                    if result["payload"].get("page_start") is not None
+                    else None
+                ),
+                page_end=(
+                    int(result["payload"]["page_end"])
+                    if result["payload"].get("page_end") is not None
+                    else None
+                ),
+                doc_type=str(result["payload"].get("doc_type") or "document"),
+            )
+            for result in results[:top_k]
+        ]
 
     def _chroma_query(
         self,
@@ -634,6 +935,11 @@ class VectorStore:
 
     def delete_document(self, document_id: str) -> None:
         """Remove all chunks for a document from every active backend."""
+        if self._qdrant_backend is not None:
+            try:
+                self._qdrant_backend.delete_document(document_id)
+            except Exception:
+                logger.exception("Qdrant delete failed for %s", document_id)
         if self._pg_backend is not None:
             try:
                 self._pg_backend.delete_document(document_id)
@@ -655,7 +961,10 @@ class VectorStore:
         if not self._fallback_records:
             return []
 
-        texts = [record["text"] for record in self._fallback_records]
+        texts = [
+            record.get("embedding_text", record["text"])
+            for record in self._fallback_records
+        ]
         matrix = self.embedding_function([text] + texts)
         query_vector = np.asarray(matrix[0], dtype=float)
         document_vectors = np.asarray(matrix[1:], dtype=float)
