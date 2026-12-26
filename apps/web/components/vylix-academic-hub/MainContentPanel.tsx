@@ -527,7 +527,13 @@ export function MainContentPanel({ selectedCourseId, selectedDoc, onSelectDoc, i
               </svg>
             </div>
             <h3 className="text-sm font-bold text-gray-700 mb-1">Ready to read</h3>
-            <p className="text-xs text-gray-400 max-w-xs">Click <strong className="text-blue-500">View</strong> on a document to start reading, or chat with AI about it.</p>
+            <p className="text-xs text-gray-400 max-w-xs mb-4">Open the PDF here, then use the study tools to ask questions or practice from this material.</p>
+            <button
+              onClick={() => handleViewPdf(selectedDoc.id)}
+              className="rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:shadow-md"
+            >
+              Read this document
+            </button>
           </div>
         ) : (
           <div>
@@ -564,11 +570,9 @@ export function MainContentPanel({ selectedCourseId, selectedDoc, onSelectDoc, i
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
                   </svg>
                 </div>
-                <h3 className="text-base font-bold text-gray-800 mb-1.5">                  No materials in this course yet</h3>
+                <h3 className="text-base font-bold text-gray-800 mb-1.5">No materials in this course yet</h3>
                 <p className="text-sm text-gray-400 max-w-sm mb-6 leading-relaxed">
-                  {driveConnected
-                    ? 'No materials imported yet. Import from Google Drive or upload PDFs to get started — they\'ll be shared with your classmates automatically.'
-                    : 'Connect your Google Drive to import your course materials, or upload PDFs directly. Everything you import is shared with students in your department.'}
+                  Upload a course PDF to start studying. Google Drive import is optional, and you can choose whether each upload is shared.
                 </p>
                 <div className="flex flex-col sm:flex-row items-center gap-3">
                   {driveConnected ? (

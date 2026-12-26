@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react'
 import { useAuth } from '@/context/auth-context'
 import { useStudyAgent } from '@/queries/use-study-agent'
+import { useAiTokens } from '@/queries/use-ai-tokens'
 import { PaywallModal } from '@/components/profile/PaywallModal'
 import type { DocumentInfo } from '../ThreePanelLayout'
 
@@ -30,6 +31,7 @@ const AGENT_TASKS: Omit<Task, 'status'>[] = [
 export function StudyAgentTab({ selectedDoc, isReadOnly = false }: StudyAgentTabProps) {
   const { promptLogin } = useAuth()
   const agent = useStudyAgent()
+  const tokens = useAiTokens()
   const [tasks, setTasks] = useState<Task[]>([])
   const [log, setLog] = useState<string[]>([])
   const [studyPlan, setStudyPlan] = useState<string | null>(null)
@@ -157,6 +159,12 @@ export function StudyAgentTab({ selectedDoc, isReadOnly = false }: StudyAgentTab
             </div>
           )}
         </div>
+        {tokens.data && (
+          <div className="mt-2 flex items-center justify-between rounded-lg bg-blue-50 px-2.5 py-2 text-[11px] text-blue-800">
+            <span>{tokens.data.has_paid_pass ? tokens.data.quota_remaining : tokens.data.remaining} AI queries left</span>
+            <span className="text-blue-600">{tokens.data.has_paid_pass ? tokens.data.plan_name : 'Today'}</span>
+          </div>
+        )}
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 space-y-3">

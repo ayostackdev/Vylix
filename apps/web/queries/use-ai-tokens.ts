@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { getSupabaseBrowserClient } from '@/lib/supabase-client';
+import { useAuth } from '@/context/auth-context';
 
 export interface AiTokensData {
   used: number;
@@ -22,6 +23,7 @@ export interface AiTokensData {
 
 export function useAiTokens() {
   const supabase = getSupabaseBrowserClient();
+  const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
 
   return useQuery({
     queryKey: ['ai-tokens'],
@@ -39,6 +41,7 @@ export function useAiTokens() {
     },
     refetchInterval: 60_000,
     staleTime: 30_000,
+    enabled: isAuthenticated && !isAuthLoading,
   });
 }
 

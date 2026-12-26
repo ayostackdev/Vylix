@@ -133,16 +133,16 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               </div>
               <h2 className="text-xl sm:text-2xl font-bold text-white mb-2.5 tracking-tight">Welcome to Vylix Academic Hub</h2>
               <p className="text-xs sm:text-sm text-white/50 mb-8 leading-relaxed max-w-xs mx-auto">
-                Your AI-powered study companion. Upload materials, get smart summaries, practice with past questions, and track your progress.
+                Find course materials, read them, and practice with past questions. You can explore first and sign in when you want to save or upload.
               </p>
               <button
                 onClick={() => setStep('auth')}
                 className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 text-white font-bold text-sm btn-glow shadow-lg shadow-blue-600/25 hover:shadow-xl hover:shadow-blue-600/30 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
               >
-                Get Started
+                Continue
               </button>
               <button onClick={handleComplete} className="block mx-auto mt-4 text-xs text-white/25 hover:text-white/50 transition-colors font-medium">
-                Skip for now
+                Browse first
               </button>
             </div>
           )}
