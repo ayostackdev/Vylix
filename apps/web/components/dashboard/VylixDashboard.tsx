@@ -57,7 +57,7 @@ export function VylixDashboard({ onAskAI }: { onAskAI?: () => void }) {
       <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-blue-300/50 to-transparent" />
 
       <div className="relative mx-auto flex w-full max-w-7xl flex-1 min-h-0 flex-col gap-3 overflow-visible md:gap-6">
-        <header className="sticky top-0 z-50 w-full border-b border-blue-100 bg-white/80 p-3 backdrop-blur sm:p-4">
+        <header className="sticky top-0 z-50 w-full rounded-2xl border border-slate-200/80 bg-white/90 p-3 shadow-sm backdrop-blur-xl sm:p-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-sky-500 flex items-center justify-center shadow-md shadow-blue-600/20 shrink-0">
@@ -171,7 +171,7 @@ export function VylixDashboard({ onAskAI }: { onAskAI?: () => void }) {
             className="cp-fade-up flex min-h-0 flex-1 flex-col gap-3 sm:gap-4"
           >
             <div className="flex w-full justify-center cp-fade-in">
-              <TabsList className="grid w-full max-w-none grid-cols-5 rounded-xl border border-sky-100 bg-blue-50 p-1 shadow-lg shadow-sky-200/25 sm:max-w-3xl sm:rounded-2xl sm:p-1.5">
+              <TabsList className="grid w-full max-w-none grid-cols-5 rounded-xl border border-slate-200 bg-slate-100/80 p-1 shadow-sm sm:max-w-3xl sm:rounded-2xl sm:p-1.5">
                 <TabsTrigger
                   value="vault"
                   className="rounded-lg px-1.5 py-3 text-[11px] font-black uppercase leading-none tracking-wide transition-all duration-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-600 data-[state=active]:via-sky-500 data-[state=active]:to-cyan-400 data-[state=active]:text-white data-[state=active]:shadow-md disabled:opacity-40 sm:px-3 sm:py-2.5 sm:text-sm sm:tracking-widest text-gray-600"
@@ -211,7 +211,7 @@ export function VylixDashboard({ onAskAI }: { onAskAI?: () => void }) {
               </TabsList>
             </div>
 
-            <section className="flex flex-col min-h-0 flex-1 overflow-y-auto rounded-[2rem] border border-blue-100 bg-white shadow-[0_18px_60px_rgba(59,130,246,0.08)]">
+            <section className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border border-slate-200/80 bg-white shadow-[0_12px_40px_rgba(15,23,42,0.06)] sm:rounded-3xl">
               <TabsContent value="vault" className="cp-fade-up m-0 max-h-full overflow-y-auto p-3 sm:p-6 lg:p-8">
                     {!isAuthenticated ? (
                       <div className="mx-auto w-full max-w-2xl space-y-6 py-6 sm:py-10">
