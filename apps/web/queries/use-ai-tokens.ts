@@ -54,8 +54,10 @@ export interface Plan {
   query_quota: number | null;
   storage_mb: number;
   tagline: string;
+  features: string[];
   featured: boolean;
   paid: boolean;
+  daily_query_cap: number | null;
 }
 
 export function usePlans() {

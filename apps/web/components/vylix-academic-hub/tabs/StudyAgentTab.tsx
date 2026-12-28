@@ -101,7 +101,7 @@ export function StudyAgentTab({ selectedDoc, isReadOnly = false }: StudyAgentTab
 
       if (msg.includes('DAILY_LIMIT_REACHED')) {
         setShowLimitModal(true)
-        addLog('Daily AI query limit reached. Upgrade to premium for more.')
+        addLog('Daily free AI query limit reached. Your queries refresh tomorrow.')
         return
       }
 

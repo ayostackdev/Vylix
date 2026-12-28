@@ -182,7 +182,7 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false, onAttachDocume
               return { content: 'Your pass has run out. Grab an AI Top-Up from your profile to keep going — no need to wait for midnight.' }
             }
             setShowLimitModal(true)
-            return { content: 'You\'ve reached your daily AI query limit. Upgrade to premium for more.' }
+            return { content: 'You\'ve reached your daily free AI query limit. Your queries refresh tomorrow.' }
           }
           return { content: err.detail || 'You\'re sending messages too quickly. Please wait a moment before trying again.' }
         }
@@ -200,7 +200,7 @@ export function AIProfessorTab({ selectedDoc, isReadOnly = false, onAttachDocume
             return { content: 'Your pass has run out. Grab an AI Top-Up from your profile to keep going — no need to wait for midnight.' }
           }
           setShowLimitModal(true)
-          return { content: 'You\'ve reached your daily AI query limit. Upgrade to premium for more.' }
+          return { content: 'You\'ve reached your daily free AI query limit. Your queries refresh tomorrow.' }
         }
         return { content: err.detail || 'You\'re sending messages too quickly. Please wait a moment before trying again.' }
       }

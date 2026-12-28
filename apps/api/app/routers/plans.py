@@ -19,8 +19,10 @@ class PlanOut(BaseModel):
     price_kobo: int
     duration_days: int | None
     query_quota: int | None
+    daily_query_cap: int | None
     storage_mb: int
     tagline: str
+    features: list[str]
     featured: bool
     paid: bool
 
@@ -39,8 +41,10 @@ def _to_out(p: plans.Plan) -> PlanOut:
         query_quota=p.query_quota,
         storage_mb=p.storage_bytes // (1024 * 1024),
         tagline=p.tagline,
+        features=list(p.features),
         featured=p.featured,
         paid=p.price_kobo > 0,
+        daily_query_cap=p.daily_query_cap,
     )
 
 

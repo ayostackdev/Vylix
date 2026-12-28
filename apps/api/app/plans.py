@@ -1,19 +1,16 @@
 """Vylix pricing tiers — single source of truth.
 
+Free forever, plus two paid tiers: Plus and Pro (Pro priced ~3x Plus).
+
 Every tier (including the AI Top-Ups) is defined here so the quota resolver,
 storage enforcement, payment activation and the public /plans endpoint all
 agree on the same numbers.
 
-Prices are in kobo (Monnify works in the minor unit of NGN).
+Free tier: 50 AI queries/day for everyone, forever, no card, no expiry.
+Plus:  ₦X  per semester (3 payments per academic year) — unlimited? no.
+Pro:   3x Plus per semester.
 
-Per-query pricing ladder (longer commitment = real discount):
-  Night   → ₦2.00/query  (₦300  / 150 queries)
-  Weekly  → ₦1.60/query  (₦800  / 500 queries)
-  Semester→ ₦1.20/query  (₦3,000/ 2,500 queries)
-  Session → ₦1.18/query  (₦6,500/ 5,500 queries)
-  Top-Up  → ₦1.67/query  (₦1,000/ 600 queries)  — stacks on any pass
-  Mini    → ₦2.00/query  (₦500  / 250 queries)  — lighter top-up
-  Micro   → ₦10.00/query (₦100  / 10 queries)   — impulse single-use
+Prices are in kobo (Monnify works in the minor unit of NGN).
 """
 from __future__ import annotations
 
@@ -22,17 +19,16 @@ from datetime import timedelta
 
 MB = 1024 * 1024
 
-# Free tier daily AI query allowance.
-FREE_DAILY_LIMIT = 3
+# Free tier daily AI query allowance (50 for everyone — the user's requested cap).
+FREE_DAILY_LIMIT = 50
 # Generous first-day allowance so new users see value before the wall tightens.
-FIRST_DAY_BOOST_LIMIT = 10
+FIRST_DAY_BOOST_LIMIT = 100
 FIRST_DAY_BOOST_DURATION = timedelta(hours=24)
 
 # Free storage vault allowance (applies to every user, paid or not).
 FREE_STORAGE_BYTES = 25 * MB
 
 # Soft daily cap for long-duration plans to spread usage across the subscription.
-# Prevents power users from exhausting a 120/270-day pass in a few weeks.
 PAID_DAILY_SOFT_CAP = 50
 
 
@@ -47,65 +43,66 @@ class Plan:
     tagline: str
     featured: bool = False
     daily_query_cap: int | None = None  # soft per-day limit; None = uncapped within quota
+    features: tuple[str, ...] = ()
 
     @property
     def price_ngn(self) -> int:
         return self.price_kobo // 100
 
 
+# Semester = 120 days (a standard academic semester). Students are charged 3x
+# per academic year: once per semester, so a full year is 3 payments.
+STUDENT_SEMESTER_DAYS = 120
+
+PLUS_PRICE_KOBO = 250000  # ₦2,500 per semester
+PRO_PRICE_KOBO = 750000  # ₦7,500 per semester (3x Plus)
+
 PLANS: dict[str, Plan] = {
     "free": Plan(
         key="free",
-        name="Campus Psychology Free",
+        name="Vylix Free",
         price_kobo=0,
         duration_days=None,
         query_quota=None,
         storage_bytes=0,
-        tagline="Gets you hooked on the AI Study Agent.",
+        tagline="50 AI queries a day, forever. Just sign in.",
+        features=("50 AI queries/day", "Full course uploads & vault", "No card, no expiry"),
     ),
-    "night": Plan(
-        key="night",
-        name="Night Class Pass",
-        price_kobo=30000,  # ₦300  →  ₦2.00/query
-        duration_days=3,
-        query_quota=150,
-        storage_bytes=50 * MB,
-        tagline="The impulse buy — cheaper than a bottle of Coke.",
-    ),
-    "weekly": Plan(
-        key="weekly",
-        name="Weekly Boost",
-        price_kobo=80000,  # ₦800  →  ₦1.60/query
-        duration_days=7,
-        query_quota=500,
-        storage_bytes=100 * MB,
-        tagline="Perfect for assignment weeks and test prep.",
-    ),
-    "semester": Plan(
-        key="semester",
-        name="Semester Pro",
-        price_kobo=300000,  # ₦3,000  →  ₦1.20/query
-        duration_days=120,
-        query_quota=2500,
-        storage_bytes=250 * MB,
-        tagline="Anchored to the price of a standard departmental handout.",
+    "plus": Plan(
+        key="plus",
+        name="Vylix Plus",
+        price_kobo=PLUS_PRICE_KOBO,
+        duration_days=STUDENT_SEMESTER_DAYS,
+        query_quota=None,  # uncapped; the 50/day soft cap keeps it fair
+        storage_bytes=500 * MB,
+        tagline="No daily query limits. Whole-semester access.",
         featured=True,
         daily_query_cap=PAID_DAILY_SOFT_CAP,
+        features=("Unlimited AI queries (50/day soft cap)", "500MB extra vault storage", "Priority AI responses"),
     ),
-    "session": Plan(
-        key="session",
-        name="Session VIP",
-        price_kobo=650000,  # ₦6,500  →  ₦1.18/query
-        duration_days=270,
-        query_quota=5500,
-        storage_bytes=500 * MB,
-        tagline="Best per-query value — built for the long haul.",
+    "pro": Plan(
+        key="pro",
+        name="Vylix Pro",
+        price_kobo=PRO_PRICE_KOBO,
+        duration_days=STUDENT_SEMESTER_DAYS,
+        query_quota=None,
+        # Pro = 12GB vault. Storage is not local disk: vault bytes live in
+        # R2/Supabase, so the Contabo VPS only needs RAM headroom for the
+        # API + worker (see DevOps.txt). 12GB is the ceiling for Pro.
+        storage_bytes=12000 * MB,
+        tagline="3x the price of Plus, with the whole toolset.",
         daily_query_cap=PAID_DAILY_SOFT_CAP,
+        features=(
+            "Unlimited AI queries (50/day soft cap)",
+            "12GB extra vault storage",
+            "Priority AI responses",
+            "Advanced study agent & practice quizzes",
+        ),
     ),
     "topup": Plan(
         key="topup",
         name="AI Top-Up",
-        price_kobo=100000,  # ₦1,000  →  ₦1.67/query
+        price_kobo=100000,  # ₦1,000 → 600 queries
         duration_days=365,
         query_quota=600,
         storage_bytes=0,
@@ -114,27 +111,18 @@ PLANS: dict[str, Plan] = {
     "topup_mini": Plan(
         key="topup_mini",
         name="Mini Top-Up",
-        price_kobo=50000,  # ₦500  →  ₦2.00/query
+        price_kobo=50000,  # ₦500 → 250 queries
         duration_days=365,
         query_quota=250,
         storage_bytes=0,
-        tagline="A lighter top-up when 600 is too much.",
-    ),
-    "micro": Plan(
-        key="micro",
-        name="Quick Ask",
-        price_kobo=10000,  # ₦100  →  ₦10.00/query
-        duration_days=30,
-        query_quota=10,
-        storage_bytes=0,
-        tagline="Just one question? We got you.",
+        tagline="A lighter top-up when 250 is enough.",
     ),
 }
 
-# Paid tiers shown in the paywall (night / weekly / semester / session).
-PAYWALL_ORDER = ["night", "weekly", "semester", "session"]
+# Paid tiers shown in the paywall (plus / pro).
+PAYWALL_ORDER = ["plus", "pro"]
 # Tiers shown on the public /pricing page.
-PUBLIC_ORDER = ["free", "night", "weekly", "semester", "session", "topup", "topup_mini", "micro"]
+PUBLIC_ORDER = ["free", "plus", "pro", "topup", "topup_mini"]
 
 PAID_PLAN_KEYS = {key for key, plan in PLANS.items() if plan.price_kobo > 0}
 

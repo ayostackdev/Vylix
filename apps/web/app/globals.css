@@ -1427,9 +1427,13 @@ select:focus {
 
 .dark .bg-white { background-color: var(--card-bg); }
 .dark .bg-white\/80 { background-color: rgba(19, 24, 58, 0.8); }
+.dark .bg-white\/90 { background-color: rgba(19, 24, 58, 0.9); }
+.dark .bg-white\/95 { background-color: rgba(19, 24, 58, 0.95); }
 .dark .bg-white\/70 { background-color: rgba(19, 24, 58, 0.7); }
 .dark .bg-white\/60 { background-color: rgba(19, 24, 58, 0.6); }
 .dark .bg-white\/50 { background-color: rgba(19, 24, 58, 0.5); }
+.dark .bg-white\/40 { background-color: rgba(19, 24, 58, 0.4); }
+.dark .bg-white\/30 { background-color: rgba(19, 24, 58, 0.3); }
 .dark .bg-white\/10 { background-color: rgba(255, 255, 255, 0.08); }
 .dark .bg-white\/20 { background-color: rgba(255, 255, 255, 0.12); }
 
